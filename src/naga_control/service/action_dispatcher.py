@@ -8,14 +8,22 @@ from naga_control.domain.actions import (
     Action,
     DeviceAction,
     DisabledAction,
+    DpiClutchAction,
+    HypershiftAction,
     KeyAction,
     KeyComboAction,
+    LaunchAction,
+    MacroAction,
 )
 from naga_control.domain.intents import (
     ActionIntent,
     DeviceActionIntent,
+    DpiClutchIntent,
     KeyOutputIntent,
+    LaunchIntent,
+    MacroIntent,
     MouseButtonOutputIntent,
+    TurboIntent,
 )
 from naga_control.domain.profiles import LogicalControlId, Profile
 
@@ -35,6 +43,16 @@ class ActionDispatcher:
         self._held: dict[LogicalControlId, Action | None] = {}
         self._key_counts: dict[str, int] = {}
         self._mouse_counts: dict[str, int] = {}
+        self._hypershift_held: set[LogicalControlId] = set()
+        self._hypershift_toggled: bool = False
+
+    @property
+    def hypershift_active(self) -> bool:
+        return bool(self._hypershift_held) or self._hypershift_toggled
+
+    @property
+    def sensor_rotation_angle(self) -> int:
+        return self._profile.sensor_rotation_angle
 
     def set_profile(self, profile: Profile) -> None:
         self._profile = profile
@@ -45,39 +63,83 @@ class ActionDispatcher:
         if value == 1:
             if control_id in self._held:
                 return DispatchResult(self._held[control_id] is not None)
-            action = self._profile.bindings.action_for(control_id, self._profile.plate_layout)
+            action = self._profile.bindings.action_for(
+                control_id, self._profile.plate_layout, hypershift=self.hypershift_active
+            )
             self._held[control_id] = action
-            return self._result_for(action, 1)
+            return self._result_for(control_id, action, 1)
         if control_id not in self._held:
             return DispatchResult(False)
         action = self._held[control_id]
         if value == 0:
             del self._held[control_id]
-        return self._result_for(action, value)
+        return self._result_for(control_id, action, value)
 
     def release_controls(self, control_ids: Iterable[LogicalControlId]) -> tuple[ActionIntent, ...]:
         intents: list[ActionIntent] = []
         for control_id in control_ids:
             if control_id in self._held:
                 action = self._held.pop(control_id)
-                intents.extend(self._result_for(action, 0).intents)
+                intents.extend(self._result_for(control_id, action, 0).intents)
         return tuple(intents)
 
     def release_all(self) -> tuple[ActionIntent, ...]:
         intents: list[ActionIntent] = []
         for control_id in reversed(tuple(self._held)):
             action = self._held.pop(control_id)
-            intents.extend(self._result_for(action, 0).intents)
+            intents.extend(self._result_for(control_id, action, 0).intents)
+        self._hypershift_held.clear()
+        self._hypershift_toggled = False
         return tuple(intents)
 
-    def _result_for(self, action: Action | None, value: int) -> DispatchResult:
+    def _result_for(
+        self, control_id: LogicalControlId, action: Action | None, value: int
+    ) -> DispatchResult:
         if action is None:
             return DispatchResult(False)
         if isinstance(action, DisabledAction):
             return DispatchResult(True)
         if isinstance(action, DeviceAction):
-            intents = (DeviceActionIntent(action.action),) if value == 1 else ()
+            intents: tuple[ActionIntent, ...] = (
+                (DeviceActionIntent(action.action),) if value == 1 else ()
+            )
             return DispatchResult(True, intents)
+        if isinstance(action, DpiClutchAction):
+            if value == 1:
+                return DispatchResult(True, (DpiClutchIntent(True, action.dpi_x, action.dpi_y),))
+            if value == 0:
+                return DispatchResult(True, (DpiClutchIntent(False),))
+            return DispatchResult(True)
+        if isinstance(action, LaunchAction):
+            return DispatchResult(True, (LaunchIntent(action.command),) if value == 1 else ())
+        if isinstance(action, MacroAction):
+            if value in {0, 1}:
+                return DispatchResult(
+                    True,
+                    (
+                        MacroIntent(
+                            control_id,
+                            action.macro_id,
+                            action.play_mode,
+                            action.repeat_count,
+                            value == 1,
+                        ),
+                    ),
+                )
+            return DispatchResult(True)
+        if isinstance(action, HypershiftAction):
+            if action.mode == "hold":
+                if value == 1:
+                    self._hypershift_held.add(control_id)
+                elif value == 0:
+                    self._hypershift_held.discard(control_id)
+            elif value == 1:
+                self._hypershift_toggled = not self._hypershift_toggled
+            return DispatchResult(True)
+        if action.turbo_hz is not None:
+            if value in {0, 1}:
+                return DispatchResult(True, (TurboIntent(control_id, action, value == 1),))
+            return DispatchResult(True)
         if isinstance(action, KeyAction):
             return DispatchResult(True, tuple(self._key_intents(action.key, value)))
         if isinstance(action, KeyComboAction):

@@ -36,6 +36,7 @@ _PRODUCT_IDS: dict[HardwareTransport, int] = {"wired": 0x00E7, "hyperspeed": 0x0
 
 
 class _MutableClient(Protocol):
+    dpi: object
     dpi_stages: object
     scroll_mode: object
 
@@ -204,6 +205,44 @@ class OpenRazerBackend:
             return self._operation_failure(
                 "invalid_response", "OpenRazer returned invalid DPI stages."
             )
+        except Exception:
+            return self._operation_failure("device_unavailable", "The Naga device is unavailable.")
+        return self._refresh_after_operation(client)
+
+    def cycle_dpi_stage(self) -> HardwareState:
+        client = self._client_for_operation()
+        if client is None:
+            return self._state
+        try:
+            active, stages = read_dpi_stages(client)
+            target = (active % len(stages)) + 1
+            if target != active:
+                cast(_MutableClient, client).dpi_stages = (
+                    target,
+                    tuple((stage.x, stage.y) for stage in stages),
+                )
+        except Exception:
+            return self._operation_failure("device_unavailable", "The Naga device is unavailable.")
+        return self._refresh_after_operation(client)
+
+    def set_temporary_dpi(self, x: int, y: int) -> HardwareState:
+        client = self._client_for_operation()
+        if client is None:
+            return self._state
+        try:
+            cast(_MutableClient, client).dpi = (x, y)
+        except Exception:
+            return self._operation_failure("device_unavailable", "The Naga device is unavailable.")
+        return self._refresh_after_operation(client)
+
+    def restore_stage_dpi(self) -> HardwareState:
+        client = self._client_for_operation()
+        if client is None:
+            return self._state
+        try:
+            active, stages = read_dpi_stages(client)
+            stage = stages[active - 1]
+            cast(_MutableClient, client).dpi = (stage.x, stage.y)
         except Exception:
             return self._operation_failure("device_unavailable", "The Naga device is unavailable.")
         return self._refresh_after_operation(client)

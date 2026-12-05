@@ -2,15 +2,22 @@
 
 import tomli_w
 
+from naga_control.config.macros_toml import macros_to_toml_data
+from naga_control.config.profile_extras_toml import auto_match_to_toml_data
 from naga_control.domain.actions import (
     Action,
     DisabledAction,
+    DpiClutchAction,
+    HypershiftAction,
     KeyAction,
     KeyComboAction,
+    LaunchAction,
+    MacroAction,
     MouseButtonAction,
 )
 from naga_control.domain.profiles import (
     Binding,
+    Bindings,
     Configuration,
     LightingEffect,
     LightingZone,
@@ -25,7 +32,7 @@ def dump_toml(configuration: Configuration) -> str:
 
 def to_toml_data(configuration: Configuration) -> dict[str, object]:
     """Convert a configuration to values accepted by ``tomli_w``."""
-    return {
+    data: dict[str, object] = {
         "schema_version": configuration.schema_version,
         "revision": configuration.revision,
         "default_profile": configuration.default_profile,
@@ -35,18 +42,16 @@ def to_toml_data(configuration: Configuration) -> dict[str, object]:
             identifier: _profile_data(profile) for identifier, profile in configuration.profiles
         },
     }
+    if configuration.macros:
+        data["macros"] = macros_to_toml_data(configuration.macros)
+    return data
 
 
 def _profile_data(profile: Profile) -> dict[str, object]:
-    return {
+    data: dict[str, object] = {
         "display_name": profile.display_name,
         "plate_layout": profile.plate_layout,
-        "bindings": {
-            "common": _bindings_data(profile.bindings.common),
-            "plate_2": _bindings_data(profile.bindings.plate_2),
-            "plate_6": _bindings_data(profile.bindings.plate_6),
-            "plate_12": _bindings_data(profile.bindings.plate_12),
-        },
+        "bindings": _layer_data(profile.bindings),
         "dpi": {
             "stages": [{"x": stage.x, "y": stage.y} for stage in profile.dpi.stages],
             "active_stage": profile.dpi.active_stage,
@@ -67,6 +72,23 @@ def _profile_data(profile: Profile) -> dict[str, object]:
         },
         "poll_rate": profile.poll_rate,
     }
+    if profile.sensor_rotation_angle != 0:
+        data["sensor_rotation_angle"] = profile.sensor_rotation_angle
+    if profile.auto_match:
+        data["auto_match"] = auto_match_to_toml_data(profile.auto_match)
+    return data
+
+
+def _layer_data(bindings: Bindings) -> dict[str, object]:
+    data: dict[str, object] = {
+        "common": _bindings_data(bindings.common),
+        "plate_2": _bindings_data(bindings.plate_2),
+        "plate_6": _bindings_data(bindings.plate_6),
+        "plate_12": _bindings_data(bindings.plate_12),
+    }
+    if bindings.hypershift is not None:
+        data["hypershift"] = _layer_data(bindings.hypershift)
+    return data
 
 
 def _bindings_data(bindings: tuple[Binding, ...]) -> dict[str, object]:
@@ -77,11 +99,39 @@ def _action_data(action: Action) -> dict[str, object]:
     if isinstance(action, DisabledAction):
         return {"type": "disabled"}
     if isinstance(action, KeyAction):
-        return {"type": "key", "key": action.key}
+        data: dict[str, object] = {"type": "key", "key": action.key}
+        if action.turbo_hz is not None:
+            data["turbo_hz"] = action.turbo_hz
+            if action.turbo_mode != "hold":
+                data["turbo_mode"] = action.turbo_mode
+        return data
     if isinstance(action, KeyComboAction):
-        return {"type": "key_combo", "modifiers": list(action.modifiers), "key": action.key}
+        data = {"type": "key_combo", "modifiers": list(action.modifiers), "key": action.key}
+        if action.turbo_hz is not None:
+            data["turbo_hz"] = action.turbo_hz
+            if action.turbo_mode != "hold":
+                data["turbo_mode"] = action.turbo_mode
+        return data
     if isinstance(action, MouseButtonAction):
-        return {"type": "mouse_button", "button": action.button}
+        data = {"type": "mouse_button", "button": action.button}
+        if action.turbo_hz is not None:
+            data["turbo_hz"] = action.turbo_hz
+            if action.turbo_mode != "hold":
+                data["turbo_mode"] = action.turbo_mode
+        return data
+    if isinstance(action, DpiClutchAction):
+        return {"type": "dpi_clutch", "dpi_x": action.dpi_x, "dpi_y": action.dpi_y}
+    if isinstance(action, LaunchAction):
+        return {"type": "launch", "command": action.command}
+    if isinstance(action, HypershiftAction):
+        return {"type": "hypershift", "mode": action.mode}
+    if isinstance(action, MacroAction):
+        return {
+            "type": "macro",
+            "macro_id": action.macro_id,
+            "play_mode": action.play_mode,
+            "repeat_count": action.repeat_count,
+        }
     return {"type": "device", "action": action.action}
 
 

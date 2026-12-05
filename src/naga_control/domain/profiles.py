@@ -4,9 +4,11 @@ import re
 from dataclasses import dataclass
 from typing import Literal, cast
 
-from naga_control.domain.actions import Action
+from naga_control.domain.actions import Action, HypershiftAction, MacroAction, MouseButtonAction
+from naga_control.domain.auto_profile import AppMatchRule, validate_sensor_rotation_angle
 from naga_control.domain.errors import ConfigValidationError
 from naga_control.domain.hardware import DeviceMode
+from naga_control.domain.macros import MacroDefinition, validate_macro_id
 
 type PlateLayout = Literal[2, 6, 12]
 type ScrollMode = Literal["tactile", "free_spin", "precision_tactile"]
@@ -18,6 +20,9 @@ type CommonControlId = Literal[
     "ring_finger",
     "top_front",
     "top_rear",
+    "left_click",
+    "right_click",
+    "middle_click",
 ]
 type PlateControlId = Literal[
     "side_2_front",
@@ -52,6 +57,9 @@ COMMON_CONTROL_IDS = frozenset(
         "ring_finger",
         "top_front",
         "top_rear",
+        "left_click",
+        "right_click",
+        "middle_click",
     }
 )
 PLATE_CONTROL_IDS: dict[PlateLayout, frozenset[str]] = {
@@ -74,6 +82,7 @@ class Bindings:
     plate_2: tuple[Binding, ...]
     plate_6: tuple[Binding, ...]
     plate_12: tuple[Binding, ...]
+    hypershift: "Bindings | None" = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "common", tuple(self.common))
@@ -84,8 +93,28 @@ class Bindings:
         _validate_bindings(self.plate_2, PLATE_CONTROL_IDS[2], "bindings.plate_2")
         _validate_bindings(self.plate_6, PLATE_CONTROL_IDS[6], "bindings.plate_6")
         _validate_bindings(self.plate_12, PLATE_CONTROL_IDS[12], "bindings.plate_12")
+        if self.hypershift is not None:
+            _validate_hypershift_layer(self, self.hypershift)
 
-    def action_for(self, control_id: LogicalControlId, plate_layout: PlateLayout) -> Action | None:
+    def all_bindings(self) -> tuple[Binding, ...]:
+        return self.common + self.plate_2 + self.plate_6 + self.plate_12
+
+    def action_for(
+        self,
+        control_id: LogicalControlId,
+        plate_layout: PlateLayout,
+        *,
+        hypershift: bool = False,
+    ) -> Action | None:
+        """Resolve a control, preferring the Hypershift layer while it is active.
+
+        Controls left unbound on the Hypershift layer fall back to the standard layer,
+        which keeps the Hypershift trigger itself usable for release and toggle-off.
+        """
+        if hypershift and self.hypershift is not None:
+            shifted = self.hypershift.action_for(control_id, plate_layout)
+            if shifted is not None:
+                return shifted
         for binding in self.common + _plate_bindings(self, plate_layout):
             if binding.control_id == control_id:
                 return binding.action
@@ -200,14 +229,25 @@ class Profile:
     lighting: LightingSettings
     power: PowerSettings
     poll_rate: int = 1000
+    sensor_rotation_angle: int = 0
+    auto_match: tuple[AppMatchRule, ...] = ()
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "auto_match", tuple(self.auto_match))
         if type(self.display_name) is not str or not self.display_name.strip():
             raise ConfigValidationError("display_name", "must be a non-empty string")
         if self.plate_layout not in {2, 6, 12}:
             raise ConfigValidationError("plate_layout", "must be 2, 6, or 12")
         if self.poll_rate not in {125, 500, 1000}:
             raise ConfigValidationError("poll_rate", "must be 125, 500, or 1000")
+        validate_sensor_rotation_angle(self.sensor_rotation_angle)
+        left_action = self.bindings.action_for("left_click", self.plate_layout)
+        if left_action is not None and left_action != MouseButtonAction("left"):
+            active_bindings = self.bindings.common + _plate_bindings(self.bindings, self.plate_layout)
+            if not any(b.action == MouseButtonAction("left") for b in active_bindings):
+                raise ConfigValidationError(
+                    "bindings", "at least one control must remain bound to left click"
+                )
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,9 +258,11 @@ class Configuration:
     profiles: tuple[tuple[str, Profile], ...]
     schema_version: Literal[1] = 1
     mode: DeviceMode = "software"
+    macros: tuple[tuple[str, MacroDefinition], ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "profiles", tuple(self.profiles))
+        object.__setattr__(self, "macros", tuple(self.macros))
         if self.schema_version != 1:
             raise ConfigValidationError("schema_version", "must be 1")
         if type(self.mode) is not str or self.mode not in {"software", "firmware"}:
@@ -238,6 +280,12 @@ class Configuration:
             raise ConfigValidationError("default_profile", "must reference an existing profile")
         if self.active_profile not in identifiers:
             raise ConfigValidationError("active_profile", "must reference an existing profile")
+        macro_ids = tuple(validate_macro_id(macro_id, "macros") for macro_id, _ in self.macros)
+        if len(set(macro_ids)) != len(macro_ids):
+            raise ConfigValidationError("macros", "macro IDs must be unique")
+        known_macros = set(macro_ids)
+        for profile_id, profile in self.profiles:
+            _validate_macro_refs(profile_id, profile.bindings, known_macros)
 
     def profile(self, identifier: str) -> Profile:
         for profile_id, profile in self.profiles:
@@ -245,9 +293,50 @@ class Configuration:
                 return profile
         raise KeyError(identifier)
 
+    def macro(self, identifier: str) -> MacroDefinition:
+        for macro_id, macro in self.macros:
+            if macro_id == identifier:
+                return macro
+        raise KeyError(identifier)
+
 
 def _plate_bindings(bindings: Bindings, layout: PlateLayout) -> tuple[Binding, ...]:
     return {2: bindings.plate_2, 6: bindings.plate_6, 12: bindings.plate_12}[layout]
+
+
+def _validate_macro_refs(profile_id: str, bindings: Bindings, known_macros: set[str]) -> None:
+    layers: list[tuple[str, tuple[Binding, ...]]] = [("bindings", bindings.all_bindings())]
+    if bindings.hypershift is not None:
+        layers.append(("bindings.hypershift", bindings.hypershift.all_bindings()))
+    for prefix, items in layers:
+        for binding in items:
+            if isinstance(binding.action, MacroAction) and binding.action.macro_id not in known_macros:
+                raise ConfigValidationError(
+                    f"profiles.{profile_id}.{prefix}.{binding.control_id}.macro_id",
+                    f"references unknown macro {binding.action.macro_id!r}",
+                )
+
+
+def _validate_hypershift_layer(standard: Bindings, layer: Bindings) -> None:
+    if layer.hypershift is not None:
+        raise ConfigValidationError("bindings.hypershift", "must not contain a nested layer")
+    for binding in layer.all_bindings():
+        if isinstance(binding.action, HypershiftAction):
+            raise ConfigValidationError(
+                f"bindings.hypershift.{binding.control_id}",
+                "must not bind a Hypershift action inside the Hypershift layer",
+            )
+    triggers = {
+        binding.control_id
+        for binding in standard.all_bindings()
+        if isinstance(binding.action, HypershiftAction)
+    }
+    for binding in layer.all_bindings():
+        if binding.control_id in triggers:
+            raise ConfigValidationError(
+                f"bindings.hypershift.{binding.control_id}",
+                "must not rebind a control that triggers Hypershift",
+            )
 
 
 def _validate_bindings(

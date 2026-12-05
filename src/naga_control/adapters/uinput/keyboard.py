@@ -62,6 +62,20 @@ _ECODES_ALIASES = {
     "kp_asterisk": "KEY_KPASTERISK",
     "kp_slash": "KEY_KPSLASH",
     "kp_enter": "KEY_KPENTER",
+    "caps_lock": "KEY_CAPSLOCK",
+    "num_lock": "KEY_NUMLOCK",
+    "scroll_lock": "KEY_SCROLLLOCK",
+    "print_screen": "KEY_SYSRQ",
+    "menu": "KEY_COMPOSE",
+    "102nd": "KEY_102ND",
+    "volume_up": "KEY_VOLUMEUP",
+    "volume_down": "KEY_VOLUMEDOWN",
+    "volume_mute": "KEY_MUTE",
+    "mic_mute": "KEY_MICMUTE",
+    "media_play_pause": "KEY_PLAYPAUSE",
+    "media_next": "KEY_NEXTSONG",
+    "media_prev": "KEY_PREVIOUSSONG",
+    "media_stop": "KEY_STOPCD",
 }
 
 

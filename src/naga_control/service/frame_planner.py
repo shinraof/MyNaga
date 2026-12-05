@@ -14,10 +14,15 @@ from naga_control.adapters.evdev.frames import (
 from naga_control.domain.intents import (
     ActionIntent,
     DeviceActionIntent,
+    DpiClutchIntent,
     KeyOutputIntent,
+    LaunchIntent,
+    MacroIntent,
     MouseButtonOutputIntent,
+    TurboIntent,
 )
 from naga_control.service.action_dispatcher import ActionDispatcher
+from naga_control.service.sensor_rotation import SensorRotator
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +33,10 @@ class ForwardingPlan:
     key_intents: tuple[KeyOutputIntent, ...] = ()
     mouse_button_intents: tuple[MouseButtonOutputIntent, ...] = ()
     device_intents: tuple[DeviceActionIntent, ...] = ()
+    turbo_intents: tuple[TurboIntent, ...] = ()
+    dpi_clutch_intents: tuple[DpiClutchIntent, ...] = ()
+    launch_intents: tuple[LaunchIntent, ...] = ()
+    macro_intents: tuple[MacroIntent, ...] = ()
     resync_required: bool = False
     active_key_codes: tuple[int, ...] = ()
     active_abs_values: tuple[tuple[int, int], ...] = ()
@@ -40,9 +49,11 @@ class FramePlanner:
 
     def __init__(self, dispatcher: ActionDispatcher) -> None:
         self._dispatcher = dispatcher
+        self._rotator = SensorRotator(dispatcher.sensor_rotation_angle)
 
     def release_all(self) -> tuple[ActionIntent, ...]:
         """Clear resolved held actions during source or output failure cleanup."""
+        self._rotator.reset()
         return self._dispatcher.release_all()
 
     def plan(self, frame: ParsedFrame) -> ForwardingPlan:
@@ -85,14 +96,20 @@ class FramePlanner:
         *,
         unsafe: bool = False,
     ) -> ForwardingPlan:
-        keys, mouse_buttons, devices = _split_intents(intents)
+        keys, mouse_buttons, devices, turbos, clutches, launches, macros = _split_intents(intents)
+        self._rotator.set_angle(self._dispatcher.sensor_rotation_angle)
+        forwarded = self._rotator.rotate_frame(
+            tuple(event for index, event in enumerate(frame.events) if index not in suppressed)
+        )
         return ForwardingPlan(
-            forwarded_events=tuple(
-                event for index, event in enumerate(frame.events) if index not in suppressed
-            ),
+            forwarded_events=forwarded,
             key_intents=keys,
             mouse_button_intents=mouse_buttons,
             device_intents=devices,
+            turbo_intents=turbos,
+            dpi_clutch_intents=clutches,
+            launch_intents=launches,
+            macro_intents=macros,
             resync_required=frame.resync_required,
             active_key_codes=frame.active_key_codes,
             active_abs_values=frame.active_abs_values,
@@ -135,15 +152,39 @@ def _split_intents(
     tuple[KeyOutputIntent, ...],
     tuple[MouseButtonOutputIntent, ...],
     tuple[DeviceActionIntent, ...],
+    tuple[TurboIntent, ...],
+    tuple[DpiClutchIntent, ...],
+    tuple[LaunchIntent, ...],
+    tuple[MacroIntent, ...],
 ]:
     keys: list[KeyOutputIntent] = []
     mouse_buttons: list[MouseButtonOutputIntent] = []
     devices: list[DeviceActionIntent] = []
+    turbos: list[TurboIntent] = []
+    clutches: list[DpiClutchIntent] = []
+    launches: list[LaunchIntent] = []
+    macros: list[MacroIntent] = []
     for intent in intents:
         if isinstance(intent, KeyOutputIntent):
             keys.append(intent)
         elif isinstance(intent, MouseButtonOutputIntent):
             mouse_buttons.append(intent)
+        elif isinstance(intent, TurboIntent):
+            turbos.append(intent)
+        elif isinstance(intent, DpiClutchIntent):
+            clutches.append(intent)
+        elif isinstance(intent, LaunchIntent):
+            launches.append(intent)
+        elif isinstance(intent, MacroIntent):
+            macros.append(intent)
         else:
             devices.append(intent)
-    return tuple(keys), tuple(mouse_buttons), tuple(devices)
+    return (
+        tuple(keys),
+        tuple(mouse_buttons),
+        tuple(devices),
+        tuple(turbos),
+        tuple(clutches),
+        tuple(launches),
+        tuple(macros),
+    )

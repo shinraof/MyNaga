@@ -8,6 +8,7 @@ from pathlib import Path
 from naga_control.adapters.config.storage import TomlConfigStore, default_config_path
 from naga_control.adapters.evdev.discovery import NagaConnection, discover_naga_connections
 from naga_control.adapters.evdev.source import open_evdev_source
+from naga_control.adapters.hidraw.backend import HidrawProtocol25Backend
 from naga_control.adapters.openrazer.backend import OpenRazerBackend
 from naga_control.adapters.uinput.keyboard import create_virtual_keyboard
 from naga_control.adapters.uinput.mouse import create_virtual_mouse
@@ -16,9 +17,19 @@ from naga_control.adapters.uinput.readiness import create_proxy_readiness_waiter
 from naga_control.application.remapping import FirstSliceSession
 from naga_control.domain.hardware import HardwareState
 from naga_control.domain.profiles import Configuration
+from naga_control.ports.hardware import HardwareBackend
 from naga_control.service.device_action_executor import DeviceActionExecutor
 from naga_control.service.hardware_worker import HardwareWorker
 from naga_control.service.runtime import NagaService
+
+
+def select_hardware_backend(environ: Mapping[str, str] | None = None) -> HardwareBackend:
+    """Select the direct hidraw Protocol 2.5 backend by default, with OpenRazer fallback."""
+    env = os.environ if environ is None else environ
+    choice = env.get("NAGA_CONTROL_BACKEND", "hidraw").strip().lower()
+    if choice == "openrazer":
+        return OpenRazerBackend()
+    return HidrawProtocol25Backend()
 
 
 def create_service(
@@ -31,7 +42,7 @@ def create_service(
     session_factory: Callable[[NagaConnection, Configuration], FirstSliceSession] | None = None,
 ) -> NagaService:
     """Assemble lazy adapters; opening input and uinput happens only on start."""
-    active_worker = worker or HardwareWorker(OpenRazerBackend())
+    active_worker = worker or HardwareWorker(select_hardware_backend(environ))
     service: NagaService | None = None
 
     def record_hardware_state(state: HardwareState) -> None:
@@ -41,6 +52,18 @@ def create_service(
     def record_input_failure(session: FirstSliceSession) -> None:
         if service is not None:
             service.record_input_failure(session)
+
+    async def cycle_profile(direction: int) -> None:
+        if service is None:
+            return
+        from naga_control.config.toml import parse_toml
+
+        cfg = parse_toml(service.configuration_document())
+        ids = [profile_id for profile_id, _ in cfg.profiles]
+        if len(ids) <= 1 or cfg.active_profile not in ids:
+            return
+        next_id = ids[(ids.index(cfg.active_profile) + direction) % len(ids)]
+        await service.select_profile(next_id)
 
     if load_configuration is None:
         store = TomlConfigStore(default_config_path(environ or os.environ, home or Path.home()))
@@ -53,7 +76,9 @@ def create_service(
         config_loader,
         active_worker,
         session_factory
-        or create_session_factory(active_worker, record_hardware_state, record_input_failure),
+        or create_session_factory(
+            active_worker, record_hardware_state, record_input_failure, cycle_profile
+        ),
         store,
     )
     return service
@@ -63,6 +88,7 @@ def create_session_factory(
     worker: HardwareWorker,
     on_state: Callable[[HardwareState], None] | None = None,
     on_failure: Callable[[FirstSliceSession], None] | None = None,
+    on_profile_cycle: Callable[[int], object] | None = None,
 ) -> Callable[[NagaConnection, Configuration], FirstSliceSession]:
     def create(connection: NagaConnection, configuration: Configuration) -> FirstSliceSession:
         profile = configuration.profile(configuration.active_profile)
@@ -75,11 +101,16 @@ def create_session_factory(
                 profile,
                 keyboard,
                 mouse,
-                DeviceActionExecutor(worker, on_state=on_state),
+                DeviceActionExecutor(
+                    worker,
+                    on_state=on_state,
+                    on_profile_cycle=on_profile_cycle,  # type: ignore[arg-type]
+                ),
                 open_evdev_source,
                 UInputForwardingProxyFactory(),
                 create_proxy_readiness_waiter(),
                 on_failure=on_failure,
+                macros=dict(configuration.macros),
             )
         except BaseException:
             for output in (keyboard, mouse):

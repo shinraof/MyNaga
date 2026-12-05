@@ -10,8 +10,14 @@ from naga_control.domain.actions import (
     DeviceAction,
     DeviceActionToken,
     DisabledAction,
+    DpiClutchAction,
+    HypershiftAction,
+    HypershiftMode,
     KeyAction,
     KeyComboAction,
+    LaunchAction,
+    MacroAction,
+    MacroPlayMode,
     MouseButtonAction,
 )
 from naga_control.domain.errors import ConfigValidationError
@@ -34,6 +40,9 @@ _CONTROL_LABELS: dict[str, str] = {
     "ring_finger": "Ring finger",
     "top_front": "Top front",
     "top_rear": "Top rear",
+    "left_click": "Left click",
+    "right_click": "Right click",
+    "middle_click": "Middle click",
     "side_2_front": "Side front",
     "side_2_rear": "Side rear",
 }
@@ -60,6 +69,14 @@ def action_kind(action: Action) -> str:
         return "key_combo"
     if isinstance(action, MouseButtonAction):
         return "mouse_button"
+    if isinstance(action, DpiClutchAction):
+        return "dpi_clutch"
+    if isinstance(action, LaunchAction):
+        return "launch"
+    if isinstance(action, HypershiftAction):
+        return "hypershift"
+    if isinstance(action, MacroAction):
+        return "macro"
     return "device"
 
 
@@ -72,6 +89,16 @@ def format_action_detail(action: Action) -> str:
         return "+".join([*action.modifiers, action.key])
     if isinstance(action, MouseButtonAction):
         return action.button
+    if isinstance(action, DpiClutchAction):
+        return f"{action.dpi_x}x{action.dpi_y}"
+    if isinstance(action, LaunchAction):
+        return action.command
+    if isinstance(action, HypershiftAction):
+        return action.mode
+    if isinstance(action, MacroAction):
+        if action.play_mode == "repeat_n":
+            return f"{action.macro_id}:repeat_n:{action.repeat_count}"
+        return f"{action.macro_id}:{action.play_mode}"
     return action.action
 
 
@@ -124,6 +151,28 @@ def parse_action(kind: str, detail: str) -> Action:
                 "device", f"must be one of: {', '.join(sorted(DEVICE_ACTIONS))}"
             )
         return DeviceAction(action=cast(DeviceActionToken, text))
+    if kind == "hypershift":
+        mode = text or "hold"
+        if mode not in {"hold", "toggle"}:
+            raise ConfigValidationError("hypershift", "must be hold or toggle")
+        return HypershiftAction(mode=cast(HypershiftMode, mode))
+    if kind == "macro":
+        _require(text, "macro")
+        parts = [part.strip() for part in text.split(":")]
+        macro_id = parts[0]
+        play_mode = parts[1] if len(parts) >= 2 and parts[1] else "once"
+        repeat_count = 1
+        if len(parts) == 3:
+            if not parts[2].isdigit():
+                raise ConfigValidationError("repeat_count", "must be a positive integer")
+            repeat_count = int(parts[2])
+        elif len(parts) > 3:
+            raise ConfigValidationError("macro", "must be macro_id[:play_mode[:repeat_count]]")
+        return MacroAction(
+            macro_id=macro_id,
+            play_mode=cast(MacroPlayMode, play_mode),
+            repeat_count=repeat_count,
+        )
     raise ConfigValidationError("action", f"unsupported action kind {kind!r}")
 
 

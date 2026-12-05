@@ -14,7 +14,7 @@ from naga_control.domain.hardware import (
     SettingsFailure,
 )
 from naga_control.domain.profiles import Profile
-from naga_control.ports.hardware import HardwareBackend, NagaTopology
+from naga_control.ports.hardware import ExtendedHardwareBackend, HardwareBackend, NagaTopology
 
 _T = TypeVar("_T")
 
@@ -90,6 +90,18 @@ class HardwareWorker:
 
     async def move_dpi_stage(self, direction: int) -> HardwareState:
         return await self._submit_current(lambda: self._backend.move_dpi_stage(direction))
+
+    async def cycle_dpi_stage(self) -> HardwareState:
+        backend = cast(ExtendedHardwareBackend, self._backend)
+        return await self._submit_current(backend.cycle_dpi_stage)
+
+    async def set_temporary_dpi(self, x: int, y: int) -> HardwareState:
+        backend = cast(ExtendedHardwareBackend, self._backend)
+        return await self._submit_current(lambda: backend.set_temporary_dpi(x, y))
+
+    async def restore_stage_dpi(self) -> HardwareState:
+        backend = cast(ExtendedHardwareBackend, self._backend)
+        return await self._submit_current(backend.restore_stage_dpi)
 
     async def set_scroll_mode(self, mode: HardwareScrollMode) -> HardwareState:
         return await self._submit_current(lambda: self._backend.set_scroll_mode(mode))

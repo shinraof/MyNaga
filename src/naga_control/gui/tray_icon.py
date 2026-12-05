@@ -74,12 +74,14 @@ class TrayIcon(QObject):
         select_profile: Callable[[str], None],
         change_scroll: Callable[[ScrollMode | None, bool | None, bool | None], None],
         quit_app: Callable[[], None],
+        pin_profile_toggled: Callable[[bool], None] | None = None,
     ) -> None:
         super().__init__()
         self.model = model
         self._toggle_window = toggle_window
         self._select_profile = select_profile
         self._change_scroll = change_scroll
+        self._pin_profile_toggled = pin_profile_toggled
         self._switching = False
         self._scroll_switching = False
         self._profile_document: str | None = None
@@ -104,6 +106,9 @@ class TrayIcon(QObject):
         self.profile_menu.menuAction().setToolTip(PROFILE_SELECTION_HELP)
         self.profile_group = QActionGroup(self.profile_menu)
         self.profile_group.setExclusive(True)
+        self.pin_profile_action = QAction("Pin current profile", self.profile_menu)
+        self.pin_profile_action.setCheckable(True)
+        self.pin_profile_action.toggled.connect(self._on_pin_profile_toggled)
         self.scroll_menu = self.menu.addMenu("Scroll wheel")
         self.scroll_group = QActionGroup(self.scroll_menu)
         self.scroll_group.setExclusive(True)
@@ -285,6 +290,10 @@ class TrayIcon(QObject):
             self._select_profile(profile_id)
         self._update_profiles()
 
+    def _on_pin_profile_toggled(self, checked: bool) -> None:
+        if self._pin_profile_toggled is not None:
+            self._pin_profile_toggled(checked)
+
     def _update_profiles(self, *, force: bool = False) -> None:
         document = self.model.configuration_document
         try:
@@ -312,6 +321,8 @@ class TrayIcon(QObject):
                     lambda _checked=False, key=identifier: self._profile_requested(key)
                 )
                 self.profile_actions[identifier] = action
+            self.profile_menu.addSeparator()
+            self.profile_menu.addAction(self.pin_profile_action)
         for identifier, action in self.profile_actions.items():
             action.setChecked(identifier == configuration.active_profile)
         allowed = self._software_allowed()

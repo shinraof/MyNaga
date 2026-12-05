@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from typing import Protocol
 
@@ -11,6 +11,7 @@ from naga_control.adapters.evdev.frames import FrameParser
 from naga_control.adapters.evdev.signatures import translations_for
 from naga_control.adapters.evdev.source import AsyncInputSource
 from naga_control.adapters.uinput.proxy import prepare_ready_proxy
+from naga_control.domain.macros import MacroDefinition
 from naga_control.domain.profiles import Profile
 from naga_control.ports.forwarding import (
     ForwardingProxy,
@@ -21,6 +22,7 @@ from naga_control.ports.hardware import DeviceActionSubmitter
 from naga_control.ports.output import KeyboardOutput, MouseOutput
 from naga_control.service.action_dispatcher import ActionDispatcher
 from naga_control.service.frame_planner import FramePlanner
+from naga_control.service.macro_scheduler import MacroScheduler
 from naga_control.service.source_forwarding import ManagedSource
 from naga_control.service.source_frame_consumer import SourceFrameConsumer
 from naga_control.service.source_reader import SourceReader
@@ -93,6 +95,8 @@ def create_source_reader(
     device_actions: DeviceActionSubmitter,
     proxy_factory: ForwardingProxyFactory,
     readiness_waiter: SourceProxyReadinessWaiter,
+    *,
+    macro_scheduler: MacroScheduler | None = None,
 ) -> SourceReader:
     """Build the ordered, proxy-before-grab path for one known physical node."""
     planner = FramePlanner(ActionDispatcher(profile))
@@ -103,6 +107,7 @@ def create_source_reader(
         keyboard,
         mouse,
         device_actions,
+        macro_scheduler=macro_scheduler,
     )
     parser = FrameParser(
         source.node, translations_for(source.node.product_id, profile.plate_layout)
@@ -126,6 +131,7 @@ class FirstSliceSession:
         reader_factory: SourceReaderFactory = create_source_reader,
         *,
         on_failure: Callable[["FirstSliceSession"], None] | None = None,
+        macros: Mapping[str, MacroDefinition] | None = None,
     ) -> None:
         self._connection = connection
         self._profile = profile
@@ -137,6 +143,7 @@ class FirstSliceSession:
         self._readiness_waiter = readiness_waiter
         self._reader_factory = reader_factory
         self._on_failure = on_failure
+        self._macro_scheduler = MacroScheduler(keyboard, mouse, macros)
         self._tasks: list[asyncio.Task[object]] = []
         self._readers: list[RunningSourceReader] = []
         self._errors: list[BaseException] = []
@@ -174,15 +181,27 @@ class FirstSliceSession:
             for node in _mapped_nodes(self._connection, self._profile):
                 source = self._source_opener(node)
                 try:
-                    reader = self._reader_factory(
-                        source,
-                        self._profile,
-                        self._keyboard,
-                        self._mouse,
-                        self._device_actions,
-                        self._proxy_factory,
-                        self._readiness_waiter,
-                    )
+                    if self._reader_factory is create_source_reader:
+                        reader = create_source_reader(
+                            source,
+                            self._profile,
+                            self._keyboard,
+                            self._mouse,
+                            self._device_actions,
+                            self._proxy_factory,
+                            self._readiness_waiter,
+                            macro_scheduler=self._macro_scheduler,
+                        )
+                    else:
+                        reader = self._reader_factory(
+                            source,
+                            self._profile,
+                            self._keyboard,
+                            self._mouse,
+                            self._device_actions,
+                            self._proxy_factory,
+                            self._readiness_waiter,
+                        )
                 except BaseException:
                     with suppress(Exception):
                         source.close()

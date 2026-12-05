@@ -31,7 +31,7 @@ class MainBoundary:
             record("service")
             return self.service
 
-        def create_lifecycle(provider: object, service: object) -> object:
+        def create_lifecycle(service: object) -> object:
             assert service is self.service
             record("lifecycle")
             return self.lifecycle
@@ -62,7 +62,7 @@ class MainBoundary:
             self.levels.append(level)
 
         monkeypatch.setattr(service_cli, "create_service", create_service)
-        monkeypatch.setattr(service_cli, "OpenRazerLifecycleMonitor", create_lifecycle)
+        monkeypatch.setattr(service_cli, "LogindLifecycleMonitor", create_lifecycle)
         monkeypatch.setattr(service_cli, "create_udev_topology_watcher", create_watcher)
         monkeypatch.setattr(service_cli, "discover_naga_connections", forbidden)
         monkeypatch.setattr(service_cli, "connect_session_bus", forbidden)

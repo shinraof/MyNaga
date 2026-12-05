@@ -11,12 +11,17 @@ from naga_control.domain.profiles import Configuration
 from naga_control.ports.config_store import ConfigurationStore
 from naga_control.ports.hardware import NagaTopology
 from naga_control.service.calibration import adopt_observed_settings, passthrough_configuration
-from naga_control.service.configuration_authority import ConfigurationAuthority
+from naga_control.service.configuration_authority import (
+    ConfigurationAuthority,
+)
 from naga_control.service.configuration_authority import (
     StaleConfigurationRevisionError as StaleConfigurationRevisionError,
 )
-from naga_control.service.configuration_authority import UnknownProfileError as UnknownProfileError
+from naga_control.service.configuration_authority import (
+    UnknownProfileError as UnknownProfileError,
+)
 from naga_control.service.contracts import RemappingSession, ServiceHardwareWorker
+from naga_control.service.power_lifecycle import select_active_connection
 from naga_control.service.session_lifecycle import SessionLifecycle
 from naga_control.service.snapshot import snapshot_document
 
@@ -91,9 +96,7 @@ class NagaService:
                         try:
                             await self._apply_topology(self._discover())
                         except Exception as exc:
-                            logger.warning(
-                                "periodic topology recovery failed: %s", type(exc).__name__
-                            )
+                            logger.warning("periodic topology recovery failed: %s", type(exc).__name__)
                     continue
                 if state.status != "available":
                     continue
@@ -103,19 +106,8 @@ class NagaService:
                     if mode != self._config.require_current().mode:
                         self._mode_error = f"device mode drifted to {mode}"
                         await self._sessions.stop()
-                        if (
-                            self._config.require_current().mode == "firmware"
-                            and not self._mode_write_failed
-                        ):
-                            try:
-                                self._observed_mode = await self._worker.set_device_mode("firmware")
-                                if self._observed_mode != "firmware":
-                                    raise RuntimeError("device mode write did not verify")
-                                self._mode_error = None
-                            except Exception as exc:
-                                self._observed_mode = None
-                                self._mode_write_failed = True
-                                self._mode_error = f"device mode: {exc}"
+                        if self._config.require_current().mode == "firmware" and not self._mode_write_failed:
+                            await self._reassert_firmware_mode()
                         elif not self._mode_write_failed:
                             await self._apply_topology(self._discover())
                         continue
@@ -123,19 +115,26 @@ class NagaService:
                     self._state = await self._worker.refresh_state()
                     if self._state.status != "available":
                         await self._sessions.stop()
-                    elif (
-                        self._sessions.current is None
-                        and mode == "software"
-                        and not self._mode_write_failed
-                    ):
+                    elif self._sessions.current is None and mode == "software" and not self._mode_write_failed:
                         connections = self._discover()
-                        if len(connections) == 1 and connections[0].nodes:
+                        if select_active_connection(connections, self._state.transport) is not None:
                             await self._apply_topology(connections)
                 except Exception as exc:
                     self._observed_mode = None
                     self._mode_error = str(exc)
                     await self._sessions.stop()
                     logger.warning("periodic state refresh failed: %s", type(exc).__name__)
+
+    async def _reassert_firmware_mode(self) -> None:
+        try:
+            self._observed_mode = await self._worker.set_device_mode("firmware")
+            if self._observed_mode != "firmware":
+                raise RuntimeError("device mode write did not verify")
+            self._mode_error = None
+        except Exception as exc:
+            self._observed_mode = None
+            self._mode_write_failed = True
+            self._mode_error = f"device mode: {exc}"
 
     async def apply_topology(self, connections: tuple[NagaConnection, ...]) -> HardwareState:
         async with self._lock:
@@ -158,8 +157,9 @@ class NagaService:
         state = await self._rescan(connections)
         if self._mode_ready() and self._config.require_current().mode == "software":
             await self._apply_profile_settings()
-            if self._mode_ready() and len(connections) == 1 and connections[0].nodes:
-                await self._start_session(connections[0])
+            active_conn = select_active_connection(connections, state.transport)
+            if self._mode_ready() and active_conn is not None:
+                await self._start_session(active_conn)
         return state
 
     async def _start_session(self, connection: NagaConnection) -> None:
@@ -176,8 +176,7 @@ class NagaService:
 
     def _mode_ready(self) -> bool:
         return (
-            not self._sessions.unsafe
-            and self._state is not None
+            not self._sessions.unsafe and self._state is not None
             and self._state.status == "available"
             and self._observed_mode == self._config.require_current().mode
         )
@@ -217,16 +216,12 @@ class NagaService:
             await self._require_mutable()
             await self._sessions.stop()
             state = await self._rescan(connections)
-            if (
-                self._mode_ready()
-                and self._config.require_current().mode == "software"
-                and self._sessions.current is None
-            ):
+            if self._mode_ready() and self._config.require_current().mode == "software" and self._sessions.current is None:
                 physical = self._discover()
-                if len(physical) == 1 and physical[0].nodes:
+                if (active_conn := select_active_connection(physical, state.transport)) is not None:
                     await self._apply_profile_settings()
                     if self._mode_ready():
-                        await self._start_session(physical[0])
+                        await self._start_session(active_conn)
             return state
 
     async def _rescan(self, connections: tuple[NagaTopology, ...]) -> HardwareState:
@@ -242,8 +237,7 @@ class NagaService:
             await self._sessions.stop()
             raise
         self._state = state
-        self._observed_mode = None
-        self._mode_error = None
+        self._observed_mode = self._mode_error = None
         self._mode_write_failed = False
         if epoch == self._topology_epoch:
             self._needs_rescan = False
@@ -277,6 +271,23 @@ class NagaService:
     def release_all(self) -> None:
         self._sessions.release_all()
 
+    async def handle_power_suspend(self) -> None:
+        self._sessions.release_all()
+        async with self._lock:
+            if self._stop_task is not None or not self._started:
+                return
+            await self._sessions.stop()
+            self._observed_mode = None
+            self._mode_error = "system suspending"
+
+    async def handle_power_resume(self) -> None:
+        async with self._lock:
+            if not self._started or self._stop_task is not None:
+                return
+            self._mode_write_failed = False
+            self._needs_rescan = True
+            await self._apply_topology(self._discover())
+
     async def begin_calibration(self) -> bool:
         async with self._lock:
             await self._require_mutable()
@@ -301,8 +312,7 @@ class NagaService:
 
     def record_hardware_state(self, state: HardwareState) -> None:
         if (
-            self._started
-            and self._mode_ready()
+            self._started and self._mode_ready()
             and self._config.require_current().mode == "software"
             and (self._state is None or state.generation >= self._state.generation)
         ):
@@ -351,13 +361,8 @@ class NagaService:
 
     def snapshot(self) -> dict[str, object]:
         return snapshot_document(
-            self._state,
-            self._config.current,
-            self._settings_failures,
-            self._calibrating,
-            self._observed_mode,
-            self._mode_error,
-            self._sessions.current is not None,
+            self._state, self._config.current, self._settings_failures, self._calibrating,
+            self._observed_mode, self._mode_error, self._sessions.current is not None,
         )
 
     async def stop(self) -> None:

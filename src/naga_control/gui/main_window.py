@@ -24,6 +24,7 @@ from naga_control.gui.autostart import AutostartStore
 from naga_control.gui.buttons_page import ButtonsPage
 from naga_control.gui.device_page import DevicePage
 from naga_control.gui.editors import set_scroll
+from naga_control.gui.macros_page import MacrosPage
 from naga_control.gui.models import ServiceModel
 from naga_control.gui.mouse_settings_page import MouseSettingsPage
 from naga_control.gui.presenter import ApplyOutcome, GuiPresenter
@@ -93,11 +94,13 @@ class MainWindow(QMainWindow):
             restart_guard=self._restart_guard,
         )
         self.buttons = ButtonsPage(presenter, model, run)
+        self.macros = MacrosPage(presenter, model, run)
         self.settings = MouseSettingsPage(presenter, model, run)
         self.device.profiles.confirm_profile_change = self._confirm_and_discard
         self.device.profiles.activate_requested.connect(self._request_profile)
         self.tabs.addTab(self.device, "Device")
         self.tabs.addTab(self.buttons, "Buttons")
+        self.tabs.addTab(self.macros, "Macros")
         self.tabs.addTab(self.settings, "Settings")
         header = QHBoxLayout()
         header.addWidget(QLabel("Naga V3 Pro"))

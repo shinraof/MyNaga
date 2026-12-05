@@ -31,10 +31,10 @@ def test_every_captured_control_is_translated(fixture: Path) -> None:
 
 
 def test_translations_cover_only_captured_transport_and_plate_combinations() -> None:
-    assert len(translations_for("00e8", 12)) == 19
-    assert len(translations_for("00e8", 6)) == 13
-    assert len(translations_for("00e8", 2)) == 9
-    assert len(translations_for("00e7", 12)) == 19
-    assert not translations_for("00e7", 6)
-    assert not translations_for("00e7", 2)
+    assert len(translations_for("00e8", 12)) == 22
+    assert len(translations_for("00e8", 6)) == 16
+    assert len(translations_for("00e8", 2)) == 12
+    assert len(translations_for("00e7", 12)) == 22
+    assert len(translations_for("00e7", 6)) == 16
+    assert len(translations_for("00e7", 2)) == 12
     assert not translations_for("00e9", 12)

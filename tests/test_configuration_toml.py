@@ -234,13 +234,13 @@ def test_unsupported_key_token_reports_the_key_field() -> None:
     common = cast(
         dict[str, object], cast(dict[str, object], _profile_data(data)["bindings"])["common"]
     )
-    common["ring_finger"] = {"type": "key", "key": "f13"}
+    common["ring_finger"] = {"type": "key", "key": "f25"}
 
     with pytest.raises(ConfigValidationError) as error:
         parse_toml(tomli_w.dumps(data))
 
     assert error.value.field_path == "profiles.default.bindings.common.ring_finger.key"
-    assert "f13" in error.value.message
+    assert "f25" in error.value.message
 
 
 def test_configuration_copies_mutable_constructor_inputs() -> None:

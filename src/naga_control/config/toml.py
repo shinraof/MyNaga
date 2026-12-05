@@ -2,13 +2,50 @@ import tomllib
 from collections.abc import Mapping
 from typing import Literal, cast
 
+from naga_control.config._toml_primitives import (
+    parse_array as _array,
+)
+from naga_control.config._toml_primitives import (
+    parse_boolean as _boolean,
+)
+from naga_control.config._toml_primitives import (
+    parse_integer as _integer,
+)
+from naga_control.config._toml_primitives import (
+    parse_required as _required,
+)
+from naga_control.config._toml_primitives import (
+    parse_rgb as _rgb,
+)
+from naga_control.config._toml_primitives import (
+    parse_slug as _slug,
+)
+from naga_control.config._toml_primitives import (
+    parse_string as _string,
+)
+from naga_control.config._toml_primitives import (
+    parse_table as _table,
+)
+from naga_control.config._toml_primitives import (
+    validate_fields as _fields,
+)
+from naga_control.config.macros_toml import parse_macro_action, parse_macros_table
+from naga_control.config.profile_extras_toml import (
+    parse_auto_match,
+    parse_sensor_rotation_angle,
+    parse_turbo_mode,
+)
 from naga_control.domain.actions import (
     Action,
     DeviceAction,
     DeviceActionToken,
     DisabledAction,
+    DpiClutchAction,
+    HypershiftAction,
+    HypershiftMode,
     KeyAction,
     KeyComboAction,
+    LaunchAction,
     MouseButtonAction,
 )
 from naga_control.domain.errors import ConfigValidationError
@@ -16,7 +53,6 @@ from naga_control.domain.hardware import DeviceMode
 from naga_control.domain.profiles import (
     COMMON_CONTROL_IDS,
     PLATE_CONTROL_IDS,
-    PROFILE_ID_RE,
     Binding,
     Bindings,
     Configuration,
@@ -32,13 +68,24 @@ from naga_control.domain.profiles import (
 )
 
 ROOT_FIELDS = frozenset(
-    {"schema_version", "revision", "default_profile", "active_profile", "profiles", "mode"}
+    {"schema_version", "revision", "default_profile", "active_profile", "profiles", "mode", "macros"}
 )
-ROOT_OPTIONAL_FIELDS = frozenset({"mode"})
+ROOT_OPTIONAL_FIELDS = frozenset({"mode", "macros"})
 PROFILE_FIELDS = frozenset(
-    {"display_name", "plate_layout", "bindings", "dpi", "scroll", "lighting", "power", "poll_rate"}
+    {
+        "display_name",
+        "plate_layout",
+        "bindings",
+        "dpi",
+        "scroll",
+        "lighting",
+        "power",
+        "poll_rate",
+        "sensor_rotation_angle",
+        "auto_match",
+    }
 )
-PROFILE_OPTIONAL_FIELDS = frozenset({"poll_rate"})
+PROFILE_OPTIONAL_FIELDS = frozenset({"poll_rate", "sensor_rotation_angle", "auto_match"})
 
 
 def parse_toml(document: str) -> Configuration:
@@ -62,8 +109,9 @@ def parse_toml(document: str) -> Configuration:
         (_slug(identifier, "profiles"), _parse_profile(value, f"profiles.{identifier}"))
         for identifier, value in profile_table.items()
     )
+    macros = parse_macros_table(root["macros"]) if "macros" in root else ()
     return Configuration(
-        revision, default_profile, active_profile, profiles, mode=cast(DeviceMode, mode)
+        revision, default_profile, active_profile, profiles, mode=cast(DeviceMode, mode), macros=macros
     )
 
 
@@ -85,6 +133,8 @@ def _parse_profile(value: object, path: str) -> Profile:
         lighting=_parse_lighting(_required(table, "lighting", path), f"{path}.lighting"),
         power=_parse_power(_required(table, "power", path), f"{path}.power"),
         poll_rate=_parse_poll_rate(table, path),
+        sensor_rotation_angle=parse_sensor_rotation_angle(table, path),
+        auto_match=parse_auto_match(table, path),
     )
 
 
@@ -97,24 +147,33 @@ def _parse_poll_rate(table: Mapping[str, object], path: str) -> int:
     return value
 
 
-def _parse_bindings(value: object, path: str) -> Bindings:
+def _parse_bindings(value: object, path: str, *, layer: bool = False) -> Bindings:
     table = _table(value, path)
-    names = {"common", "plate_2", "plate_6", "plate_12"}
-    _fields(table, names, path)
-    return Bindings(
-        common=_parse_binding_table(
-            _required(table, "common", path), f"{path}.common", COMMON_CONTROL_IDS
-        ),
-        plate_2=_parse_binding_table(
-            _required(table, "plate_2", path), f"{path}.plate_2", PLATE_CONTROL_IDS[2]
-        ),
-        plate_6=_parse_binding_table(
-            _required(table, "plate_6", path), f"{path}.plate_6", PLATE_CONTROL_IDS[6]
-        ),
-        plate_12=_parse_binding_table(
-            _required(table, "plate_12", path), f"{path}.plate_12", PLATE_CONTROL_IDS[12]
-        ),
+    groups = (
+        ("common", COMMON_CONTROL_IDS),
+        ("plate_2", PLATE_CONTROL_IDS[2]),
+        ("plate_6", PLATE_CONTROL_IDS[6]),
+        ("plate_12", PLATE_CONTROL_IDS[12]),
     )
+    names = frozenset(name for name, _ in groups)
+    if layer:
+        _fields(table, names, path, optional=names)
+    else:
+        _fields(table, names | {"hypershift"}, path, optional=frozenset({"hypershift"}))
+    common, plate_2, plate_6, plate_12 = (
+        _parse_binding_table(table.get(name, {}), f"{path}.{name}", allowed)
+        for name, allowed in groups
+    )
+    shifted = (
+        _parse_bindings(table["hypershift"], f"{path}.hypershift", layer=True)
+        if "hypershift" in table
+        else None
+    )
+    try:
+        return Bindings(common, plate_2, plate_6, plate_12, hypershift=shifted)
+    except ConfigValidationError as exc:
+        field_path = exc.field_path.removeprefix("bindings")
+        raise ConfigValidationError(f"{path}{field_path}", exc.message) from exc
 
 
 def _parse_binding_table(value: object, path: str, allowed: frozenset[str]) -> tuple[Binding, ...]:
@@ -133,19 +192,45 @@ def _parse_action(value: object, path: str) -> Action:
     action_type = _string(_required(table, "type", path), f"{path}.type")
     allowed_fields = {
         "disabled": {"type"},
-        "key": {"type", "key"},
-        "key_combo": {"type", "modifiers", "key"},
-        "mouse_button": {"type", "button"},
+        "key": {"type", "key", "turbo_hz", "turbo_mode"},
+        "key_combo": {"type", "modifiers", "key", "turbo_hz", "turbo_mode"},
+        "mouse_button": {"type", "button", "turbo_hz", "turbo_mode"},
         "device": {"type", "action"},
+        "dpi_clutch": {"type", "dpi_x", "dpi_y"},
+        "launch": {"type", "command"},
+        "hypershift": {"type", "mode"},
+        "macro": {"type", "macro_id", "play_mode", "repeat_count"},
+    }
+    optional_fields = {
+        "key": frozenset({"turbo_hz", "turbo_mode"}),
+        "key_combo": frozenset({"turbo_hz", "turbo_mode"}),
+        "mouse_button": frozenset({"turbo_hz", "turbo_mode"}),
+        "hypershift": frozenset({"mode"}),
+        "macro": frozenset({"play_mode", "repeat_count"}),
     }
     if action_type not in allowed_fields:
         raise ConfigValidationError(f"{path}.type", "must be a supported action type")
-    _fields(table, allowed_fields[action_type], path)
+    _fields(
+        table,
+        allowed_fields[action_type],
+        path,
+        optional=optional_fields.get(action_type, frozenset()),
+    )
+    turbo_hz = (
+        _integer(table["turbo_hz"], f"{path}.turbo_hz", 1, 50)
+        if "turbo_hz" in table
+        else None
+    )
+    turbo_mode = parse_turbo_mode(table, path)
     try:
         if action_type == "disabled":
             return DisabledAction()
         if action_type == "key":
-            return KeyAction(_string(_required(table, "key", path), f"{path}.key"))
+            return KeyAction(
+                _string(_required(table, "key", path), f"{path}.key"),
+                turbo_hz=turbo_hz,
+                turbo_mode=turbo_mode,
+            )
         if action_type == "key_combo":
             return KeyComboAction(
                 tuple(
@@ -155,9 +240,27 @@ def _parse_action(value: object, path: str) -> Action:
                     )
                 ),
                 _string(_required(table, "key", path), f"{path}.key"),
+                turbo_hz=turbo_hz,
+                turbo_mode=turbo_mode,
             )
         if action_type == "mouse_button":
-            return MouseButtonAction(_string(_required(table, "button", path), f"{path}.button"))
+            return MouseButtonAction(
+                _string(_required(table, "button", path), f"{path}.button"),
+                turbo_hz=turbo_hz,
+                turbo_mode=turbo_mode,
+            )
+        if action_type == "dpi_clutch":
+            return DpiClutchAction(
+                _integer(_required(table, "dpi_x", path), f"{path}.dpi_x", 100, 50000),
+                _integer(_required(table, "dpi_y", path), f"{path}.dpi_y", 100, 50000),
+            )
+        if action_type == "launch":
+            return LaunchAction(_string(_required(table, "command", path), f"{path}.command"))
+        if action_type == "hypershift":
+            mode = _string(table.get("mode", "hold"), f"{path}.mode")
+            return HypershiftAction(cast(HypershiftMode, mode))
+        if action_type == "macro":
+            return parse_macro_action(table, path)
         return DeviceAction(
             cast(DeviceActionToken, _string(_required(table, "action", path), f"{path}.action"))
         )
@@ -274,73 +377,4 @@ def _parse_power(value: object, path: str) -> PowerSettings:
             0,
             25,
         ),
-    )
-
-
-def _table(value: object, path: str) -> Mapping[str, object]:
-    if not isinstance(value, Mapping):
-        raise ConfigValidationError(path, "must be a TOML table")
-    return cast(Mapping[str, object], value)
-
-
-def _array(value: object, path: str) -> list[object]:
-    if not isinstance(value, list):
-        raise ConfigValidationError(path, "must be an array")
-    return cast(list[object], value)
-
-
-def _required(table: Mapping[str, object], name: str, path: str) -> object:
-    if name not in table:
-        raise ConfigValidationError(f"{path}.{name}", "is required")
-    return table[name]
-
-
-def _fields(
-    table: Mapping[str, object],
-    allowed: frozenset[str] | set[str],
-    path: str,
-    *,
-    optional: frozenset[str] = frozenset(),
-) -> None:
-    unknown = set(table) - allowed
-    if unknown:
-        raise ConfigValidationError(f"{path}.{sorted(unknown)[0]}", "is not allowed")
-    missing = (allowed - optional) - set(table)
-    if missing:
-        raise ConfigValidationError(f"{path}.{sorted(missing)[0]}", "is required")
-
-
-def _string(value: object, path: str) -> str:
-    if not isinstance(value, str):
-        raise ConfigValidationError(path, "must be a string")
-    return value
-
-
-def _slug(value: object, path: str) -> str:
-    identifier = _string(value, path)
-    if not identifier.isascii() or not PROFILE_ID_RE.fullmatch(identifier):
-        raise ConfigValidationError(path, "must be a lowercase ASCII slug")
-    return identifier
-
-
-def _integer(value: object, path: str, minimum: int, maximum: int) -> int:
-    if type(value) is not int or not minimum <= value <= maximum:
-        raise ConfigValidationError(path, f"must be an integer from {minimum} through {maximum}")
-    return value
-
-
-def _boolean(value: object, path: str) -> bool:
-    if type(value) is not bool:
-        raise ConfigValidationError(path, "must be a boolean")
-    return value
-
-
-def _rgb(value: object, path: str) -> tuple[int, int, int]:
-    items = _array(value, path)
-    if len(items) != 3:
-        raise ConfigValidationError(path, "must contain exactly three RGB components")
-    return (
-        _integer(items[0], f"{path}[0]", 0, 255),
-        _integer(items[1], f"{path}[1]", 0, 255),
-        _integer(items[2], f"{path}[2]", 0, 255),
     )

@@ -10,7 +10,6 @@ from naga_control.domain.profiles import (
     COMMON_CONTROL_IDS,
     PLATE_CONTROL_IDS,
     Binding,
-    Bindings,
     Configuration,
     DpiSettings,
     DpiStage,
@@ -94,7 +93,7 @@ def set_bindings(
             name: _replace_group(getattr(bindings, name), replacements, allowed)
             for name, allowed in groups.items()
         }
-        return replace(profile, bindings=Bindings(**updated))
+        return replace(profile, bindings=replace(bindings, **updated))
 
     return edit_profile(document, profile_id, transform)
 

@@ -83,6 +83,22 @@ class GuiPresenter:
             return
         await self.refresh()
 
+    async def begin_macro_recording(self) -> bool:
+        try:
+            client = await self._ensure_client()
+            return await client.begin_macro_recording()
+        except Exception as exc:
+            await self._drop_client(_describe(exc))
+            return False
+
+    async def end_macro_recording(self) -> str:
+        try:
+            client = await self._ensure_client()
+            return await client.end_macro_recording()
+        except Exception as exc:
+            await self._drop_client(_describe(exc))
+            return ""
+
     async def select_profile(self, profile_id: str) -> ApplyOutcome:
         try:
             client = await self._ensure_client()

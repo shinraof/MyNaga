@@ -3,11 +3,13 @@
 import argparse
 import asyncio
 import logging
+import os
 import signal
 from collections.abc import Awaitable, Callable, Coroutine
 from contextlib import suppress
 from typing import Protocol
 
+from naga_control.adapters.compositor.hyprland import HyprlandAutoProfileMonitor
 from naga_control.adapters.evdev.discovery import discover_naga_connections
 from naga_control.adapters.openrazer.lifecycle_monitor import OpenRazerLifecycleMonitor
 from naga_control.application.service_factory import create_service
@@ -16,6 +18,7 @@ from naga_control.ipc.server import SessionBus, connect_session_bus, publish_ser
 from naga_control.ipc.service import NagaControlInterface
 from naga_control.ports.hardware import NagaTopology
 from naga_control.service.hotplug import create_udev_topology_watcher
+from naga_control.service.power_lifecycle import LogindLifecycleMonitor
 
 
 class ServiceLifecycle(Protocol):
@@ -62,12 +65,21 @@ def main() -> int:
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO)
     try:
         service = create_service()
-        openrazer_lifecycle = OpenRazerLifecycleMonitor(_PhysicalTopology(), service)
+        backend_choice = os.environ.get("NAGA_CONTROL_BACKEND", "hidraw").strip().lower()
+        openrazer_lifecycle = (
+            OpenRazerLifecycleMonitor(_PhysicalTopology(), service)
+            if backend_choice == "openrazer"
+            else None
+        )
+        power_lifecycle = LogindLifecycleMonitor(service)
+        auto_profile_lifecycle = HyprlandAutoProfileMonitor(service)
         asyncio.run(
             run(
                 service,
                 topology_watcher=create_udev_topology_watcher(service, discover_naga_connections),
                 openrazer_lifecycle=openrazer_lifecycle,
+                power_lifecycle=power_lifecycle,
+                auto_profile_lifecycle=auto_profile_lifecycle,
             )
         )
     except KeyboardInterrupt:
@@ -86,6 +98,8 @@ async def run(
     bus_factory: Callable[[], Awaitable[SessionBus]] = connect_session_bus,
     topology_watcher: Callable[[], Coroutine[None, None, None]] | None = None,
     openrazer_lifecycle: AuxiliaryLifecycle | None = None,
+    power_lifecycle: AuxiliaryLifecycle | None = None,
+    auto_profile_lifecycle: AuxiliaryLifecycle | None = None,
 ) -> None:
     """Run until SIGINT/SIGTERM and always release outputs through service shutdown."""
     stopped = stop_event or asyncio.Event()
@@ -97,6 +111,8 @@ async def run(
     watcher: asyncio.Task[None] | None = None
     service_start_attempted = False
     lifecycle_start_attempted = False
+    power_start_attempted = False
+    auto_profile_start_attempted = False
     body_failed = False
     try:
         bus = await bus_factory()
@@ -111,6 +127,16 @@ async def run(
         if openrazer_lifecycle is not None:
             lifecycle_start_attempted = True
             await openrazer_lifecycle.start()
+        if stopped.is_set():
+            return
+        if power_lifecycle is not None:
+            power_start_attempted = True
+            await power_lifecycle.start()
+        if stopped.is_set():
+            return
+        if auto_profile_lifecycle is not None:
+            auto_profile_start_attempted = True
+            await auto_profile_lifecycle.start()
         if stopped.is_set():
             return
         if topology_watcher is not None:
@@ -140,6 +166,10 @@ async def run(
                 stoppers.append(service.stop)
             if lifecycle_start_attempted and openrazer_lifecycle is not None:
                 stoppers.insert(0, openrazer_lifecycle.stop)
+            if power_start_attempted and power_lifecycle is not None:
+                stoppers.insert(0, power_lifecycle.stop)
+            if auto_profile_start_attempted and auto_profile_lifecycle is not None:
+                stoppers.insert(0, auto_profile_lifecycle.stop)
             for stop in stoppers:
                 try:
                     await stop()

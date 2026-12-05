@@ -1,9 +1,12 @@
 """Qt-free async client for the org.nagacontrol.Service1 contract."""
 
-from typing import Protocol
+from collections.abc import Awaitable, Callable
+from contextlib import suppress
+from typing import Protocol, cast
 
 from dbus_next.errors import DBusError
 
+from naga_control.ipc.macros_service import MACROS_INTERFACE_NAME
 from naga_control.ipc.service import BUS_NAME, INTERFACE_NAME, OBJECT_PATH
 
 
@@ -44,8 +47,9 @@ class _ErrorNames:
 class NagaControlClient:
     """Translate the raw D-Bus surface into typed results and errors."""
 
-    def __init__(self, calls: ServiceCalls) -> None:
+    def __init__(self, calls: ServiceCalls, *, macro_calls: object | None = None) -> None:
         self._calls = calls
+        self._macro_calls = macro_calls
 
     async def snapshot_document(self) -> str:
         return await self._calls.call_get_snapshot()
@@ -58,6 +62,28 @@ class NagaControlClient:
 
     async def end_calibration(self) -> bool:
         return await self._calls.call_end_calibration()
+
+    async def begin_macro_recording(self) -> bool:
+        target = self._macro_calls or self._calls
+        call = getattr(target, "call_begin_macro_recording", None)
+        if call is None:
+            return False
+        return await cast(Callable[[], Awaitable[bool]], call)()
+
+    async def end_macro_recording(self) -> str:
+        target = self._macro_calls or self._calls
+        call = getattr(target, "call_end_macro_recording", None)
+        if call is None:
+            return ""
+        return await cast(Callable[[], Awaitable[str]], call)()
+
+    async def stop_all_macros(self) -> None:
+        target = self._macro_calls or self._calls
+        call = getattr(target, "call_stop_all_macros", None)
+        if call is not None:
+            await cast(Callable[[], Awaitable[None]], call)()
+            return
+        await self.release_all()
 
     async def configuration_document(self) -> str:
         return await self._calls.call_get_configuration()
@@ -103,4 +129,7 @@ async def connect_service_client(bus: IntrospectableBus) -> NagaControlClient:
     """Build the typed client from an introspected proxy object."""
     introspection = await bus.introspect(BUS_NAME, OBJECT_PATH)
     proxy = bus.get_proxy_object(BUS_NAME, OBJECT_PATH, introspection)
-    return NagaControlClient(proxy.get_interface(INTERFACE_NAME))
+    macro_calls: object | None = None
+    with suppress(Exception):
+        macro_calls = proxy.get_interface(MACROS_INTERFACE_NAME)
+    return NagaControlClient(proxy.get_interface(INTERFACE_NAME), macro_calls=macro_calls)

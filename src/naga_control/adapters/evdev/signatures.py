@@ -20,6 +20,9 @@ def _common(product_id: str) -> dict[RawControlSignature, LogicalControlId]:
         # Wheel tilt arrives without MSC_SCAN on the pointer interface.
         RawControlSignature(product_id, "00", EV_KEY, 185, None): "wheel_tilt_left",
         RawControlSignature(product_id, "00", EV_KEY, 186, None): "wheel_tilt_right",
+        RawControlSignature(product_id, "00", EV_KEY, 272, 589825): "left_click",
+        RawControlSignature(product_id, "00", EV_KEY, 273, 589826): "right_click",
+        RawControlSignature(product_id, "00", EV_KEY, 274, 589827): "middle_click",
     }
 
 
@@ -53,6 +56,8 @@ def _plate_2(product_id: str) -> dict[RawControlSignature, LogicalControlId]:
 
 _WIRED_TRANSLATIONS: dict[int, Mapping[RawControlSignature, LogicalControlId]] = {
     12: MappingProxyType(_plate_12("00e7")),
+    6: MappingProxyType(_plate_6("00e7")),
+    2: MappingProxyType(_plate_2("00e7")),
 }
 _HYPER_SPEED_TRANSLATIONS: dict[int, Mapping[RawControlSignature, LogicalControlId]] = {
     12: MappingProxyType(_plate_12("00e8")),

@@ -3,7 +3,13 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from naga_control.domain.actions import DeviceActionToken
+from naga_control.domain.actions import (
+    DeviceActionToken,
+    KeyAction,
+    KeyComboAction,
+    MacroPlayMode,
+    MouseButtonAction,
+)
 
 type KeyValue = Literal[0, 1, 2]
 
@@ -25,4 +31,40 @@ class DeviceActionIntent:
     action: DeviceActionToken
 
 
-type ActionIntent = KeyOutputIntent | MouseButtonOutputIntent | DeviceActionIntent
+@dataclass(frozen=True, slots=True)
+class TurboIntent:
+    control_id: str
+    action: KeyAction | KeyComboAction | MouseButtonAction
+    active: bool
+
+
+@dataclass(frozen=True, slots=True)
+class DpiClutchIntent:
+    active: bool
+    dpi_x: int | None = None
+    dpi_y: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LaunchIntent:
+    command: str
+
+
+@dataclass(frozen=True, slots=True)
+class MacroIntent:
+    control_id: str
+    macro_id: str
+    play_mode: MacroPlayMode
+    repeat_count: int
+    pressed: bool
+
+
+type ActionIntent = (
+    KeyOutputIntent
+    | MouseButtonOutputIntent
+    | DeviceActionIntent
+    | TurboIntent
+    | DpiClutchIntent
+    | LaunchIntent
+    | MacroIntent
+)

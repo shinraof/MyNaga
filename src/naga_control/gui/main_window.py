@@ -31,6 +31,8 @@ from naga_control.gui.presenter import ApplyOutcome, GuiPresenter
 from naga_control.gui.profile_mode_view import is_software_verified
 from naga_control.gui.service_action_controller import ServiceActionGuard
 from naga_control.gui.service_restart import RestartResult
+from naga_control.gui.synapse_profile_bar import SynapseProfileBar
+from naga_control.gui.synapse_theme import SYNAPSE_STYLESHEET
 from naga_control.gui.tray_icon import TrayIcon
 from naga_control.gui.worker import Runner
 
@@ -80,6 +82,7 @@ class MainWindow(QMainWindow):
         )
 
         self.setWindowTitle("Naga Control")
+        self.setStyleSheet(SYNAPSE_STYLESHEET)
         self.setMinimumWidth(360)
         self.setWindowIcon(QIcon(str(app_icon_path())))
 
@@ -96,14 +99,19 @@ class MainWindow(QMainWindow):
         self.buttons = ButtonsPage(presenter, model, run)
         self.macros = MacrosPage(presenter, model, run)
         self.settings = MouseSettingsPage(presenter, model, run)
-        self.device.profiles.confirm_profile_change = self._confirm_and_discard
-        self.device.profiles.activate_requested.connect(self._request_profile)
+        self.profile_bar = SynapseProfileBar(presenter, model, run)
+        self.profile_bar.confirm_profile_change = self._confirm_and_discard
+        self.profile_bar.activate_requested.connect(self._request_profile)
+        self.profile_bar.pin_toggled.connect(self._request_pin_profile)
         self.tabs.addTab(self.device, "Device")
         self.tabs.addTab(self.buttons, "Buttons")
         self.tabs.addTab(self.macros, "Macros")
         self.tabs.addTab(self.settings, "Settings")
+        title = QLabel("Naga V3 Pro")
+        title.setStyleSheet("font-size: 14px; font-weight: bold; color: #FFFFFF;")
         header = QHBoxLayout()
-        header.addWidget(QLabel("Naga V3 Pro"))
+        for item in (title, self.profile_bar):
+            header.addWidget(item)
         header.addStretch()
         central = QWidget()
         column = QVBoxLayout(central)
@@ -115,15 +123,12 @@ class MainWindow(QMainWindow):
         self._update_header()
         opening_size = QSize(1280, 660)
         available = self.screen().availableGeometry()
-        opening_size.scale(
-            QSize(int(available.width() * 0.9), int(available.height() * 0.9)),
-            Qt.AspectRatioMode.KeepAspectRatio,
-        )
+        opening_size.scale(QSize(int(available.width() * 0.9), int(available.height() * 0.9)), Qt.AspectRatioMode.KeepAspectRatio)
         self.resize(opening_size * 0.75)
 
         self._poll_timer = QTimer(self)
         self._poll_timer.timeout.connect(lambda: run(presenter.refresh))
-        self._poll_timer.start(10000)
+        self._poll_timer.start(2000)
 
         self._tray = TrayIcon(
             model,
@@ -131,16 +136,16 @@ class MainWindow(QMainWindow):
             select_profile=self._request_profile,
             change_scroll=self._request_scroll,
             quit_app=self.quit_to_exit,
+            pin_profile_toggled=self._request_pin_profile,
         )
         if not self._tray.available:
             logger.info("system tray unavailable; closing the window will quit")
 
     def _is_apply_busy(self) -> bool:
-        return bool(
-            self._profile_switching
-            or self._scroll_switching
-            or self.model.apply_status == "applying…"
-        )
+        return bool(self._profile_switching or self._scroll_switching or self.model.apply_status == "applying…")
+
+    def _request_pin_profile(self, pinned: bool) -> None:
+        self._run(lambda: self.presenter.set_profile_pinned(pinned))
 
     def _set_restart_editors(self, enabled: bool) -> None:
         for editor in (self.device, self.buttons, self.settings):

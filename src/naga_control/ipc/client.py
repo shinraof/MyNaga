@@ -63,8 +63,12 @@ class NagaControlClient:
     async def end_calibration(self) -> bool:
         return await self._calls.call_end_calibration()
 
-    async def begin_macro_recording(self) -> bool:
+    async def begin_macro_recording(self, *, record_mouse_move: bool = False) -> bool:
         target = self._macro_calls or self._calls
+        if record_mouse_move:
+            move_call = getattr(target, "call_begin_macro_recording_with_movement", None)
+            if callable(move_call):
+                return await cast(Callable[[bool], Awaitable[bool]], move_call)(True)
         call = getattr(target, "call_begin_macro_recording", None)
         if call is None:
             return False
@@ -99,6 +103,12 @@ class NagaControlClient:
             return await self._calls.call_select_profile(profile_id)
         except DBusError as exc:
             raise _translated(exc) from exc
+
+    async def set_profile_pinned(self, pinned: bool) -> bool:
+        call = getattr(self._calls, "call_set_profile_pinned", None)
+        if not callable(call):
+            return False
+        return bool(await cast(Callable[[bool], Awaitable[bool]], call)(pinned))
 
 
 def _translated(exc: DBusError) -> Exception:

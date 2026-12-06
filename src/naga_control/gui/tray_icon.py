@@ -106,8 +106,11 @@ class TrayIcon(QObject):
         self.profile_menu.menuAction().setToolTip(PROFILE_SELECTION_HELP)
         self.profile_group = QActionGroup(self.profile_menu)
         self.profile_group.setExclusive(True)
-        self.pin_profile_action = QAction("Pin current profile", self.profile_menu)
+        self.pin_profile_action = QAction("Pin current profile", self.menu)
         self.pin_profile_action.setCheckable(True)
+        self.pin_profile_action.setToolTip(
+            "Pause automatic profile switching (Hyprland window rules and plate triggers)."
+        )
         self.pin_profile_action.toggled.connect(self._on_pin_profile_toggled)
         self.scroll_menu = self.menu.addMenu("Scroll wheel")
         self.scroll_group = QActionGroup(self.scroll_menu)
@@ -314,7 +317,14 @@ class TrayIcon(QObject):
                 action = self.profile_menu.addAction(
                     software_profile_label(profile.display_name, identifier)
                 )
-                action.setToolTip(PROFILE_SELECTION_HELP)
+                details = [f"Plate: {profile.plate_layout}-button"]
+                if profile.trigger_plate is not None:
+                    details.append(f"Auto-switch: {profile.trigger_plate}-button plate")
+                if profile.auto_match:
+                    details.append(f"{len(profile.auto_match)} Hyprland rule(s)")
+                if identifier == configuration.default_profile:
+                    details.append("Default fallback")
+                action.setToolTip(f"{PROFILE_SELECTION_HELP}\n" + " · ".join(details))
                 action.setCheckable(True)
                 self.profile_group.addAction(action)
                 action.triggered.connect(
@@ -345,6 +355,10 @@ class TrayIcon(QObject):
         self.device_mode.refresh()
         self._update_onboard()
         snapshot = self.model.snapshot
+        if snapshot is not None:
+            self.pin_profile_action.blockSignals(True)
+            self.pin_profile_action.setChecked(snapshot.profile_pinned)
+            self.pin_profile_action.blockSignals(False)
         status = snapshot.status if snapshot else "unknown"
         transport = f" · {snapshot.transport}" if snapshot and snapshot.transport else ""
         battery = snapshot.observed.battery_percent if snapshot else None

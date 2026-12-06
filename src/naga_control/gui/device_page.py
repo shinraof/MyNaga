@@ -11,8 +11,6 @@ from naga_control.gui.models import ServiceModel
 from naga_control.gui.overview_page import OverviewPage
 from naga_control.gui.power_page import PowerPage
 from naga_control.gui.presenter import GuiPresenter
-from naga_control.gui.profile_mode_view import SOFTWARE_PROFILE_HELP
-from naga_control.gui.profiles_page import ProfilesPage
 from naga_control.gui.service_action_controller import ServiceActionGuard
 from naga_control.gui.service_restart import RestartResult
 from naga_control.gui.two_columns import TwoColumns
@@ -36,7 +34,6 @@ class DevicePage(TwoColumns):
     ) -> None:
         self.overview = OverviewPage(presenter, model, run)
         self.power = PowerPage(presenter, model, run)
-        self.profiles = ProfilesPage(presenter, model, run)
         self.power.header_widget.hide()
         self.power.apply_button.setText("Apply power")
 
@@ -51,9 +48,6 @@ class DevicePage(TwoColumns):
         left_layout.addWidget(connection)
         left_layout.addWidget(power)
 
-        profiles = QGroupBox("Software profiles")
-        profiles.setToolTip(SOFTWARE_PROFILE_HELP)
-        QVBoxLayout(profiles).addWidget(self.profiles)
         self.updates = VersionPanel(run)
         updates = QGroupBox("Updates")
         QVBoxLayout(updates).addWidget(self.updates)
@@ -61,7 +55,6 @@ class DevicePage(TwoColumns):
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        right_layout.addWidget(profiles)
         right_layout.addWidget(updates)
         self.application: ApplicationPanel | None = None
         if autostart is not None or restarter is not None:
@@ -84,8 +77,7 @@ class DevicePage(TwoColumns):
         super().__init__(left, right)
 
     def has_unsaved_changes(self) -> bool:
-        return self.power.has_unsaved_changes() or self.profiles.has_unsaved_changes()
+        return self.power.has_unsaved_changes()
 
     def discard_changes(self) -> None:
         self.power.discard_changes()
-        self.profiles.discard_changes()

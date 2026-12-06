@@ -1,5 +1,7 @@
 """Concrete composition for the first-slice user service."""
 
+import asyncio
+import logging
 import os
 from collections.abc import Callable, Mapping
 from contextlib import suppress
@@ -20,7 +22,15 @@ from naga_control.domain.profiles import Configuration
 from naga_control.ports.hardware import HardwareBackend
 from naga_control.service.device_action_executor import DeviceActionExecutor
 from naga_control.service.hardware_worker import HardwareWorker
+from naga_control.service.notifications import OsdNotifier
 from naga_control.service.runtime import NagaService
+
+logger = logging.getLogger(__name__)
+
+
+def _log_cycle_error(task: asyncio.Task[None]) -> None:
+    if not task.cancelled() and (exc := task.exception()):
+        logger.warning("Profile cycle failed", exc_info=exc)
 
 
 def select_hardware_backend(environ: Mapping[str, str] | None = None) -> HardwareBackend:
@@ -40,6 +50,7 @@ def create_service(
     load_configuration: Callable[[], Configuration | None] | None = None,
     worker: HardwareWorker | None = None,
     session_factory: Callable[[NagaConnection, Configuration], FirstSliceSession] | None = None,
+    notifier: OsdNotifier | None = None,
 ) -> NagaService:
     """Assemble lazy adapters; opening input and uinput happens only on start."""
     active_worker = worker or HardwareWorker(select_hardware_backend(environ))
@@ -53,7 +64,7 @@ def create_service(
         if service is not None:
             service.record_input_failure(session)
 
-    async def cycle_profile(direction: int) -> None:
+    async def _do_cycle(direction: int) -> None:
         if service is None:
             return
         from naga_control.config.toml import parse_toml
@@ -63,7 +74,14 @@ def create_service(
         if len(ids) <= 1 or cfg.active_profile not in ids:
             return
         next_id = ids[(ids.index(cfg.active_profile) + direction) % len(ids)]
+        logger.info("Cycling profile %s -> %s", cfg.active_profile, next_id)
         await service.select_profile(next_id)
+
+    async def cycle_profile(direction: int) -> None:
+        # Must not await select_profile inside DeviceActionExecutor._run:
+        # select_profile stops the active session and awaits executor._task.
+        task = asyncio.create_task(_do_cycle(direction))
+        task.add_done_callback(_log_cycle_error)
 
     if load_configuration is None:
         store = TomlConfigStore(default_config_path(environ or os.environ, home or Path.home()))
@@ -80,6 +98,7 @@ def create_service(
             active_worker, record_hardware_state, record_input_failure, cycle_profile
         ),
         store,
+        notifier=notifier,
     )
     return service
 

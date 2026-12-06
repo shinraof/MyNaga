@@ -23,6 +23,7 @@ type CommonControlId = Literal[
     "left_click",
     "right_click",
     "middle_click",
+    "profile_button",
 ]
 type PlateControlId = Literal[
     "side_2_front",
@@ -60,6 +61,7 @@ COMMON_CONTROL_IDS = frozenset(
         "left_click",
         "right_click",
         "middle_click",
+        "profile_button",
     }
 )
 PLATE_CONTROL_IDS: dict[PlateLayout, frozenset[str]] = {
@@ -231,6 +233,7 @@ class Profile:
     poll_rate: int = 1000
     sensor_rotation_angle: int = 0
     auto_match: tuple[AppMatchRule, ...] = ()
+    trigger_plate: PlateLayout | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "auto_match", tuple(self.auto_match))
@@ -238,6 +241,8 @@ class Profile:
             raise ConfigValidationError("display_name", "must be a non-empty string")
         if self.plate_layout not in {2, 6, 12}:
             raise ConfigValidationError("plate_layout", "must be 2, 6, or 12")
+        if self.trigger_plate is not None and self.trigger_plate not in {2, 6, 12}:
+            raise ConfigValidationError("trigger_plate", "must be 2, 6, or 12")
         if self.poll_rate not in {125, 500, 1000}:
             raise ConfigValidationError("poll_rate", "must be 125, 500, or 1000")
         validate_sensor_rotation_angle(self.sensor_rotation_angle)

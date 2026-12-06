@@ -31,6 +31,15 @@ class NagaMacrosInterface(ServiceInterface):
         return await self.begin_macro_recording_state()
 
     @method()
+    async def BeginMacroRecordingWithMovement(  # pyright: ignore[reportUnknownParameterType]
+        self,
+        record_mouse_move: "b",  # noqa: F821  # pyright: ignore[reportUndefinedVariable, reportUnknownParameterType]
+    ) -> "b":  # noqa: F821  # pyright: ignore[reportUndefinedVariable, reportUnknownParameterType]
+        return await self.begin_macro_recording_state(
+            record_mouse_move=bool(record_mouse_move)  # pyright: ignore[reportUnknownArgumentType]
+        )
+
+    @method()
     async def EndMacroRecording(  # pyright: ignore[reportUnknownParameterType]
         self,
     ) -> "s":  # noqa: F821  # pyright: ignore[reportUndefinedVariable, reportUnknownParameterType]
@@ -40,9 +49,11 @@ class NagaMacrosInterface(ServiceInterface):
     async def StopAllMacros(self) -> None:
         self.stop_all_macros()
 
-    async def begin_macro_recording_state(self) -> bool:
+    async def begin_macro_recording_state(self, *, record_mouse_move: bool = False) -> bool:
         if self._macro_recorder is None:
             self._macro_recorder = EvdevMacroRecorderSession()
+        if record_mouse_move:
+            return await self._macro_recorder.begin(record_mouse_move=True)
         return await self._macro_recorder.begin()
 
     async def end_macro_recording_state(self) -> str:

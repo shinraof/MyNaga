@@ -254,9 +254,11 @@ def test_restart_preserves_real_drafts(qapp: QApplication, tmp_path: Path) -> No
     panel = window.device.application
     assert panel is not None
     window.device.power.idle_spin.setValue(600)
-    window.buttons.rows[0].kind_box.setCurrentText("mouse_button")
+    window.buttons.select_control("dpi_up")
+    drawer = window.buttons.drawer
+    drawer.category_box.setCurrentIndex(drawer.category_box.findData("mouse_button"))
     assert window.device.has_unsaved_changes()
-    before = (window.device.power.idle_spin.value(), window.buttons.rows[0].kind_box.currentText())
+    before = (window.device.power.idle_spin.value(), drawer.category_box.currentData())
     panel.restart_button.click()
     qapp.processEvents()
     qapp.processEvents()
@@ -265,7 +267,7 @@ def test_restart_preserves_real_drafts(qapp: QApplication, tmp_path: Path) -> No
     assert window.device.has_unsaved_changes()
     assert (
         window.device.power.idle_spin.value(),
-        window.buttons.rows[0].kind_box.currentText(),
+        window.buttons.drawer.category_box.currentData(),
     ) == before
     assert panel.restart_status.text() == "Background service restarted."
     window.close()
@@ -326,11 +328,13 @@ async def test_restart_refresh_hang_marks_unverified(
 
     presenter.refresh = hanging_refresh  # type: ignore[method-assign]
     window.device.power.idle_spin.setValue(600)
-    window.buttons.rows[0].kind_box.setCurrentText("mouse_button")
+    window.buttons.select_control("dpi_up")
+    drawer = window.buttons.drawer
+    drawer.category_box.setCurrentIndex(drawer.category_box.findData("mouse_button"))
     assert window.device.has_unsaved_changes()
     before = (
         window.device.power.idle_spin.value(),
-        window.buttons.rows[0].kind_box.currentText(),
+        drawer.category_box.currentData(),
     )
     panel.restart_button.click()
     await asyncio.wait_for(entered.wait(), 1.0)
@@ -347,7 +351,7 @@ async def test_restart_refresh_hang_marks_unverified(
     assert window.device.has_unsaved_changes()
     assert (
         window.device.power.idle_spin.value(),
-        window.buttons.rows[0].kind_box.currentText(),
+        window.buttons.drawer.category_box.currentData(),
     ) == before
     text = panel.restart_status.text()
     assert "Background service restarted" in text

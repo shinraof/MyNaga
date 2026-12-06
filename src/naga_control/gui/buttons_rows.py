@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 
+from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QWidget
 
 from naga_control.domain.actions import DEVICE_ACTIONS, MOUSE_BUTTONS, Action
@@ -55,6 +56,35 @@ def sync_detail_options(row: ButtonRow, action: Action | None = None) -> None:
     row.record_button.setVisible(kind in ("key", "key_combo"))
 
 
+class _RowInteractionFilter(QObject):
+    """Forward row hover and focus/click events to keep the mouse map in sync."""
+
+    def __init__(
+        self,
+        parent: QObject,
+        control_id: str,
+        on_hovered: Callable[[str, bool], None] | None,
+        on_focused: Callable[[str], None] | None,
+    ) -> None:
+        super().__init__(parent)
+        self._control_id = control_id
+        self._on_hovered = on_hovered
+        self._on_focused = on_focused
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        etype = event.type()
+        if etype in (QEvent.Type.HoverEnter, QEvent.Type.Enter) and self._on_hovered is not None:
+            self._on_hovered(self._control_id, True)
+        elif etype in (QEvent.Type.HoverLeave, QEvent.Type.Leave) and self._on_hovered is not None:
+            self._on_hovered(self._control_id, False)
+        elif (
+            etype in (QEvent.Type.FocusIn, QEvent.Type.MouseButtonPress)
+            and self._on_focused is not None
+        ):
+            self._on_focused(self._control_id)
+        return False
+
+
 def build_button_row(
     control: str,
     action: Action | None,
@@ -64,6 +94,8 @@ def build_button_row(
     on_kind_changed: Callable[[ButtonRow, str], None],
     on_detail_changed: Callable[[str], None],
     on_recorded: Callable[[ButtonRow, str, str], None],
+    on_hovered: Callable[[str, bool], None] | None = None,
+    on_focused: Callable[[str], None] | None = None,
 ) -> ButtonRow:
     kind_box = ClickWheelComboBox()
     kind_box.addItems(ACTION_KINDS)
@@ -105,5 +137,9 @@ def build_button_row(
     kind_box.currentTextChanged.connect(partial(on_kind_changed, button_row))
     detail_edit.currentTextChanged.connect(on_detail_changed)
     record_button.recorded.connect(partial(on_recorded, button_row))
+    if on_hovered is not None or on_focused is not None:
+        interaction_filter = _RowInteractionFilter(root, control, on_hovered, on_focused)
+        for target in (root, kind_box, detail_edit):
+            target.installEventFilter(interaction_filter)
     sync_detail_options(button_row, action)
     return button_row

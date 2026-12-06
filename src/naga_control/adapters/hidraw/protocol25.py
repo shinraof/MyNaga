@@ -26,7 +26,7 @@ from naga_control.domain.hardware import (
     HardwareDpiStage,
     HardwareScrollMode,
 )
-from naga_control.domain.profiles import LightingEffect
+from naga_control.domain.profiles import LightingEffect, PlateLayout
 
 __all__ = [
     "DEFAULT_TRANSACTION_ID",
@@ -54,6 +54,7 @@ __all__ = [
 
 _POLL_RATE_TO_CODE: dict[int, int] = {1000: 0x01, 500: 0x02, 125: 0x08}
 _CODE_TO_POLL_RATE: dict[int, int] = {code: hz for hz, code in _POLL_RATE_TO_CODE.items()}
+_CODE_TO_PLATE: dict[int, PlateLayout | None] = {0x00: None, 0x01: 2, 0x03: 12, 0x04: 6}
 
 SCROLL_MODES: tuple[HardwareScrollMode, ...] = ("tactile", "free_spin", "precision_tactile")
 
@@ -139,6 +140,13 @@ class Protocol25Client:
     def get_firmware_version(self) -> str:
         resp = self.transact(0x00, 0x81, data_size=0x02)
         return f"v{resp.arguments[0]}.{resp.arguments[1]:02d}"
+
+    def get_attached_plate(self) -> PlateLayout | None:
+        resp = self.transact(0x00, 0xB9, data_size=0x01)
+        code = resp.arguments[0]
+        if code not in _CODE_TO_PLATE:
+            raise Protocol25Error("invalid_response", f"Unknown side-plate code 0x{code:02x}")
+        return _CODE_TO_PLATE[code]
 
     def get_battery_percent(self) -> float:
         resp = self.transact(0x07, 0x80, data_size=0x02)

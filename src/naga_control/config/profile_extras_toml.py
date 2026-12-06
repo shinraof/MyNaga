@@ -6,6 +6,7 @@ from typing import cast
 from naga_control.domain.actions import TURBO_MODES, TurboMode
 from naga_control.domain.auto_profile import AppMatchRule
 from naga_control.domain.errors import ConfigValidationError
+from naga_control.domain.profiles import PlateLayout
 
 
 def parse_sensor_rotation_angle(table: Mapping[str, object], path: str) -> int:
@@ -48,6 +49,15 @@ def parse_auto_match(table: Mapping[str, object], path: str) -> tuple[AppMatchRu
         except ConfigValidationError as exc:
             raise ConfigValidationError(f"{item_path}.{exc.field_path}", exc.message) from exc
     return tuple(rules)
+
+
+def parse_trigger_plate(table: Mapping[str, object], path: str) -> PlateLayout | None:
+    if "trigger_plate" not in table:
+        return None
+    raw = table["trigger_plate"]
+    if type(raw) is not int or raw not in {2, 6, 12}:
+        raise ConfigValidationError(f"{path}.trigger_plate", "must be 2, 6, or 12")
+    return cast(PlateLayout, raw)
 
 
 def parse_turbo_mode(table: Mapping[str, object], path: str) -> TurboMode:

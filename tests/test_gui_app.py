@@ -269,9 +269,8 @@ def test_buttons_splitter_gives_more_room_to_artwork(qapp: QApplication) -> None
     window.show()
     qapp.processEvents()
     buttons = cast(ButtonsPage, window.tabs.widget(1))
-    artwork, editors = buttons.splitter.sizes()
-
-    assert 1.3 < artwork / editors < 1.7
+    assert buttons.canvas.width() > buttons.drawer.width()
+    assert buttons.drawer.isHidden()
 
 
 def _add_second_profile(window: MainWindow, client: FakeClient, qapp: QApplication) -> None:
@@ -310,7 +309,9 @@ def test_profile_activation_warns_about_unsaved_edits(
     if editor == "settings":
         window.settings.dpi.rows[0].x_spin.setValue(3200)
     elif editor == "buttons":
-        window.buttons.rows[0].kind_box.setCurrentText("mouse_button")
+        window.buttons.select_control("dpi_up")
+        idx = window.buttons.drawer.category_box.findData("mouse_button")
+        window.buttons.drawer.category_box.setCurrentIndex(idx)
     elif editor == "power":
         window.device.power.idle_spin.setValue(600)
     else:

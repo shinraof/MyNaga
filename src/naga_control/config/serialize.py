@@ -76,6 +76,8 @@ def _profile_data(profile: Profile) -> dict[str, object]:
         data["sensor_rotation_angle"] = profile.sensor_rotation_angle
     if profile.auto_match:
         data["auto_match"] = auto_match_to_toml_data(profile.auto_match)
+    if profile.trigger_plate is not None:
+        data["trigger_plate"] = profile.trigger_plate
     return data
 
 

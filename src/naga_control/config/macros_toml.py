@@ -12,6 +12,7 @@ from naga_control.domain.macros import (
     MacroDelayMode,
     MacroStep,
     MouseButtonStep,
+    MouseMoveStep,
     validate_macro_id,
 )
 
@@ -90,6 +91,8 @@ def _step_to_dict(step: MacroStep) -> dict[str, object]:
         return {"type": "key", "key": step.key, "pressed": step.pressed}
     if isinstance(step, MouseButtonStep):
         return {"type": "mouse_button", "button": step.button, "pressed": step.pressed}
+    if isinstance(step, MouseMoveStep):
+        return {"type": "mouse_move", "dx": step.dx, "dy": step.dy}
     return {"type": "delay", "milliseconds": step.milliseconds}
 
 
@@ -109,6 +112,12 @@ def _parse_step(value: object, path: str) -> MacroStep:
                 _string(_required(table, "button", path), f"{path}.button"),
                 _boolean(_required(table, "pressed", path), f"{path}.pressed"),
             )
+        if step_type == "mouse_move":
+            _fields(table, {"type", "dx", "dy"}, path)
+            return MouseMoveStep(
+                _integer(_required(table, "dx", path), f"{path}.dx", -10_000, 10_000),
+                _integer(_required(table, "dy", path), f"{path}.dy", -10_000, 10_000),
+            )
         if step_type == "delay":
             _fields(table, {"type", "milliseconds"}, path)
             return DelayStep(
@@ -118,7 +127,7 @@ def _parse_step(value: object, path: str) -> MacroStep:
         if exc.field_path.startswith(path):
             raise
         raise ConfigValidationError(f"{path}.{exc.field_path}", exc.message) from exc
-    raise ConfigValidationError(f"{path}.type", "must be key, mouse_button, or delay")
+    raise ConfigValidationError(f"{path}.type", "must be key, mouse_button, mouse_move, or delay")
 
 
 def _table(value: object, path: str) -> Mapping[str, object]:

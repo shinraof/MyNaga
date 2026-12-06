@@ -16,9 +16,9 @@ from naga_control.config import dump_toml, parse_toml
 from naga_control.domain.actions import DisabledAction, MouseButtonAction
 from naga_control.domain.defaults import default_configuration
 from naga_control.domain.profiles import Binding, DpiSettings, DpiStage, PowerSettings, Profile
-from naga_control.gui.actions_view import action_for_control, action_kind, format_action_detail
+from naga_control.gui.actions_view import action_for_control, action_kind
 from naga_control.gui.app import MainWindow
-from naga_control.gui.buttons_page import ButtonRow, ButtonsPage
+from naga_control.gui.buttons_page import ButtonsPage
 from naga_control.gui.models import ServiceModel
 from naga_control.gui.presenter import GuiPresenter
 from naga_control.gui.settings_page import ProfileSettingsPage
@@ -116,17 +116,16 @@ def _editor(window: MainWindow, editor: Editor) -> ProfileSettingsPage | Buttons
     return window.buttons
 
 
-def _ring_row(window: MainWindow) -> ButtonRow:
-    return next(row for row in window.buttons.rows if row.control_id == "ring_finger")
-
-
 def _edit(window: MainWindow, editor: Editor, *, undo: bool = False) -> None:
     if editor == "settings":
         window.settings.dpi.rows[0].x_spin.setValue(800 if undo else 2300)
     elif editor == "power":
         window.device.power.idle_spin.setValue(300 if undo else 420)
     else:
-        _ring_row(window).detail_edit.setCurrentText("back" if undo else "middle")
+        window.buttons.select_control("ring_finger")
+        drawer = window.buttons.drawer
+        drawer.category_box.setCurrentIndex(drawer.category_box.findData("mouse_button"))
+        drawer.mouse_box.setCurrentText("back" if undo else "middle")
 
 
 def _assert_fields(window: MainWindow, profile: Profile) -> None:
@@ -140,11 +139,12 @@ def _assert_fields(window: MainWindow, profile: Profile) -> None:
     assert window.device.power.idle_spin.value() == profile.power.idle_seconds
     assert window.device.power.threshold_spin.value() == profile.power.low_battery_threshold
     for control in ("ring_finger", "dpi_up"):
-        row = next(row for row in window.buttons.rows if row.control_id == control)
+        window.buttons.select_control(control)
+        drawer = window.buttons.drawer
         action = action_for_control(profile.bindings, control)
         assert action is not None
-        assert row.kind_box.currentText() == action_kind(action)
-        assert row.detail_edit.currentText() == format_action_detail(action)
+        assert drawer.category_box.currentData() == action_kind(action)
+        assert window.buttons.canvas.labels().get(control, "") != ""
 
 
 def _external_switch(window: MainWindow, client: FakeClient, qapp: QApplication) -> None:
@@ -268,11 +268,12 @@ class GatedClient(FakeClient):
 def _assert_frozen(window: MainWindow, *, frozen: bool) -> None:
     for page in (window.device, window.buttons, window.settings):
         assert page.isEnabled() is not frozen
+    window.buttons.select_control("ring_finger")
     for control in (
         window.settings.dpi.rows[0].x_spin,
         window.device.power.idle_spin,
         window.device.profiles.plate_box,
-        _ring_row(window).detail_edit,
+        window.buttons.drawer.mouse_box,
     ):
         assert control.isEnabledTo(window) is not frozen
 

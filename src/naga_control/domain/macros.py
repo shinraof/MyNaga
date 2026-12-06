@@ -43,6 +43,21 @@ class MouseButtonStep:
 
 
 @dataclass(frozen=True, slots=True)
+class MouseMoveStep:
+    dx: int
+    dy: int
+    kind: Literal["mouse_move"] = field(default="mouse_move", init=False)
+
+    def __post_init__(self) -> None:
+        if type(self.dx) is not int or not -10_000 <= self.dx <= 10_000:
+            raise ConfigValidationError("dx", "must be an integer from -10000 through 10000")
+        if type(self.dy) is not int or not -10_000 <= self.dy <= 10_000:
+            raise ConfigValidationError("dy", "must be an integer from -10000 through 10000")
+        if self.dx == 0 and self.dy == 0:
+            raise ConfigValidationError("dx", "mouse_move requires non-zero dx or dy")
+
+
+@dataclass(frozen=True, slots=True)
 class DelayStep:
     milliseconds: int
     kind: Literal["delay"] = field(default="delay", init=False)
@@ -52,7 +67,7 @@ class DelayStep:
             raise ConfigValidationError("milliseconds", "must be an integer from 1 through 60000")
 
 
-type MacroStep = KeyStep | MouseButtonStep | DelayStep
+type MacroStep = KeyStep | MouseButtonStep | MouseMoveStep | DelayStep
 
 
 @dataclass(frozen=True, slots=True)

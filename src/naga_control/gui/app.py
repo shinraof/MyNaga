@@ -14,6 +14,7 @@ from naga_control.gui.models import ServiceModel
 from naga_control.gui.presenter import GuiPresenter
 from naga_control.gui.service_restart import restart_service
 from naga_control.gui.single_instance import GuiInstance
+from naga_control.gui.synapse_theme import SYNAPSE_STYLESHEET
 from naga_control.gui.worker import CoroFactory, LoopWorker
 from naga_control.ipc.client import IntrospectableBus, NagaControlClient, connect_service_client
 from naga_control.ipc.server import SessionBus, connect_session_bus
@@ -32,6 +33,8 @@ def main(argv: list[str] | None = None) -> int:
     start_hidden = wants_hidden(raw)
     QApplication.setDesktopFileName("org.nagacontrol.NagaControl")
     app = QApplication(sys.argv[:1])
+    if hasattr(app, "setStyleSheet"):
+        app.setStyleSheet(SYNAPSE_STYLESHEET)
     app.setWindowIcon(QIcon(str(app_icon_path())))
     app.setQuitOnLastWindowClosed(True)
     instance = GuiInstance.start()

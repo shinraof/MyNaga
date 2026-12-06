@@ -11,8 +11,16 @@ from naga_control.adapters.evdev.frames import FrameParser
 from naga_control.adapters.evdev.signatures import translations_for
 from naga_control.adapters.evdev.source import AsyncInputSource
 from naga_control.adapters.uinput.proxy import prepare_ready_proxy
+from naga_control.domain.intents import (
+    DeviceActionIntent,
+    DpiClutchIntent,
+    KeyOutputIntent,
+    MacroIntent,
+    MouseButtonOutputIntent,
+    TurboIntent,
+)
 from naga_control.domain.macros import MacroDefinition
-from naga_control.domain.profiles import Profile
+from naga_control.domain.profiles import LogicalControlId, Profile
 from naga_control.ports.forwarding import (
     ForwardingProxy,
     ForwardingProxyFactory,
@@ -26,6 +34,8 @@ from naga_control.service.macro_scheduler import MacroScheduler
 from naga_control.service.source_forwarding import ManagedSource
 from naga_control.service.source_frame_consumer import SourceFrameConsumer
 from naga_control.service.source_reader import SourceReader
+from naga_control.service.system_actions import launch_detached
+from naga_control.service.turbo_scheduler import TurboScheduler
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +154,8 @@ class FirstSliceSession:
         self._reader_factory = reader_factory
         self._on_failure = on_failure
         self._macro_scheduler = MacroScheduler(keyboard, mouse, macros)
+        self._vendor_dispatcher = ActionDispatcher(profile)
+        self._vendor_turbo = TurboScheduler(keyboard, mouse)
         self._tasks: list[asyncio.Task[object]] = []
         self._readers: list[RunningSourceReader] = []
         self._errors: list[BaseException] = []
@@ -243,6 +255,7 @@ class FirstSliceSession:
         self._readers.clear()
         cleanup.extend(
             (
+                self._vendor_turbo.stop_all,
                 self._keyboard.release_all,
                 self._mouse.release_all,
                 self._keyboard.close,
@@ -262,6 +275,29 @@ class FirstSliceSession:
                 first_error = exc
         if first_error is not None:
             raise first_error
+
+    def inject_control(self, control_id: LogicalControlId, value: int) -> None:
+        """Dispatch a vendor HID button event that is not exposed over evdev."""
+        if not self._started or self._stopped:
+            return
+        result = self._vendor_dispatcher.dispatch(control_id, value)
+        for intent in result.intents:
+            if isinstance(intent, KeyOutputIntent):
+                self._keyboard.emit(intent)
+            elif isinstance(intent, MouseButtonOutputIntent):
+                self._mouse.emit(intent)
+            elif isinstance(intent, TurboIntent):
+                self._vendor_turbo.handle(intent)
+            elif isinstance(intent, MacroIntent):
+                self._macro_scheduler.handle(intent)
+            elif isinstance(intent, (DpiClutchIntent, DeviceActionIntent)):
+                submit = getattr(self._device_actions, "submit_hardware", None)
+                if callable(submit):
+                    submit(intent)
+                elif isinstance(intent, DeviceActionIntent):
+                    self._device_actions.submit(intent)
+            else:
+                launch_detached(intent.command)
 
     def release_all(self) -> None:
         """Release generated output without tearing down physical forwarding."""

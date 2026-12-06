@@ -18,11 +18,17 @@ from naga_control.domain.macros import (
     MacroDefinition,
     MacroStep,
     MouseButtonStep,
+    MouseMoveStep,
 )
 
 logger = logging.getLogger(__name__)
 
 EV_KEY = 1
+EV_REL = 2
+REL_X = 0
+REL_Y = 1
+_MOVE_COALESCE_NS = 16_000_000
+_MAX_MOVE_DELTA = 10_000
 _MAX_STEPS = 1000
 _MAX_DELAY_MS = 60_000
 
@@ -63,22 +69,58 @@ class MacroRecorder:
         self._key_codes = dict(key_code_map)
         self._mouse_codes = dict(mouse_code_map)
         self._recording = False
+        self._record_mouse_move = False
         self._steps: list[MacroStep] = []
         self._last_event_ns: int | None = None
+        self._pending_dx = 0
+        self._pending_dy = 0
+        self._pending_move_ns: int | None = None
         self._held: list[tuple[str, str]] = []
 
     @property
     def recording(self) -> bool:
         return self._recording
 
-    def start(self) -> None:
+    def start(self, *, record_mouse_move: bool = False) -> None:
         self._recording = True
+        self._record_mouse_move = record_mouse_move
         self._steps.clear()
         self._last_event_ns = None
+        self._pending_dx = 0
+        self._pending_dy = 0
+        self._pending_move_ns = None
         self._held.clear()
 
+    def _flush_pending_move(self) -> None:
+        dx, dy, move_ns = self._pending_dx, self._pending_dy, self._pending_move_ns
+        self._pending_dx = 0
+        self._pending_dy = 0
+        self._pending_move_ns = None
+        if move_ns is None or (dx == 0 and dy == 0) or len(self._steps) >= _MAX_STEPS:
+            return
+        if self._last_event_ns is not None and len(self._steps) + 1 < _MAX_STEPS:
+            delay_ms = (move_ns - self._last_event_ns) // 1_000_000
+            if delay_ms >= 1:
+                self._steps.append(DelayStep(min(delay_ms, _MAX_DELAY_MS)))
+        self._last_event_ns = move_ns
+        clamped_dx = max(-_MAX_MOVE_DELTA, min(_MAX_MOVE_DELTA, dx))
+        clamped_dy = max(-_MAX_MOVE_DELTA, min(_MAX_MOVE_DELTA, dy))
+        self._steps.append(MouseMoveStep(clamped_dx, clamped_dy))
+
     def feed_event(self, event_type: int, code: int, value: int, timestamp_ns: int) -> None:
-        if not self._recording or event_type != EV_KEY or value not in {0, 1}:
+        if not self._recording:
+            return
+        if self._record_mouse_move and event_type == EV_REL and code in {REL_X, REL_Y} and value != 0:
+            if self._pending_move_ns is not None and timestamp_ns - self._pending_move_ns >= _MOVE_COALESCE_NS:
+                self._flush_pending_move()
+            if self._pending_move_ns is None:
+                self._pending_move_ns = timestamp_ns
+            if code == REL_X:
+                self._pending_dx = max(-_MAX_MOVE_DELTA, min(_MAX_MOVE_DELTA, self._pending_dx + value))
+            else:
+                self._pending_dy = max(-_MAX_MOVE_DELTA, min(_MAX_MOVE_DELTA, self._pending_dy + value))
+            return
+        if event_type != EV_KEY or value not in {0, 1}:
             return
         if len(self._steps) >= _MAX_STEPS:
             return
@@ -96,6 +138,9 @@ class MacroRecorder:
         if step is None or kind_token is None:
             return
 
+        self._flush_pending_move()
+        if len(self._steps) >= _MAX_STEPS:
+            return
         if self._last_event_ns is not None and len(self._steps) + 1 < _MAX_STEPS:
             delay_ms = (timestamp_ns - self._last_event_ns) // 1_000_000
             if delay_ms >= 1:
@@ -107,6 +152,7 @@ class MacroRecorder:
     def stop(self, display_name: str = "Recorded Macro") -> MacroDefinition | None:
         if not self._recording:
             return None
+        self._flush_pending_move()
         self._recording = False
         while self._held and len(self._steps) < _MAX_STEPS:
             kind, token = self._held.pop()
@@ -163,10 +209,13 @@ class EvdevMacroRecorderSession:
     def recording(self) -> bool:
         return self._recorder.recording
 
-    async def begin(self) -> bool:
+    async def begin(self, *, record_mouse_move: bool = False) -> bool:
         if self._recorder.recording:
             return True
-        self._recorder.start()
+        if record_mouse_move:
+            self._recorder.start(record_mouse_move=True)
+        else:
+            self._recorder.start()
         self._devices = [
             dev
             for dev in self._device_lister()

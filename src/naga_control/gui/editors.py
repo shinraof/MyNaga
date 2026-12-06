@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from naga_control.config import dump_toml, parse_toml
 from naga_control.domain.actions import Action
+from naga_control.domain.auto_profile import AppMatchRule
 from naga_control.domain.errors import ConfigValidationError
 from naga_control.domain.profiles import (
     COMMON_CONTROL_IDS,
@@ -15,6 +16,7 @@ from naga_control.domain.profiles import (
     DpiStage,
     LightingSettings,
     LogicalControlId,
+    PlateLayout,
     PowerSettings,
     Profile,
     ScrollMode,
@@ -64,6 +66,51 @@ def set_plate_layout(document: str, profile_id: str, plate_layout: int) -> str:
     return edit_profile(document, profile_id, transform)
 
 
+def set_plate_settings(
+    document: str,
+    profile_id: str,
+    plate_layout: PlateLayout,
+    trigger_plate: PlateLayout | None,
+) -> str:
+    """Update a profile's active plate layout and optional auto-switch trigger plate."""
+
+    def transform(profile: Profile) -> Profile:
+        return replace(profile, plate_layout=plate_layout, trigger_plate=trigger_plate)
+
+    return edit_profile(document, profile_id, transform)
+
+
+def set_profile_auto_switch(
+    document: str,
+    profile_id: str,
+    plate_layout: PlateLayout,
+    trigger_plate: PlateLayout | None,
+    auto_match: tuple[AppMatchRule, ...],
+) -> str:
+    """Update a profile's plate layout, trigger plate, and Hyprland window rules."""
+
+    def transform(profile: Profile) -> Profile:
+        return replace(
+            profile,
+            plate_layout=plate_layout,
+            trigger_plate=trigger_plate,
+            auto_match=auto_match,
+        )
+
+    return edit_profile(document, profile_id, transform)
+
+
+def set_default_profile(document: str, profile_id: str) -> str:
+    """Set the configuration's fallback default_profile in one revision bump."""
+
+    def transform(configuration: Configuration) -> Configuration:
+        if profile_id not in {identifier for identifier, _ in configuration.profiles}:
+            raise KeyError(profile_id)
+        return replace(configuration, default_profile=profile_id)
+
+    return edit_configuration(document, transform)
+
+
 def set_bindings(
     document: str,
     profile_id: str,
@@ -94,6 +141,50 @@ def set_bindings(
             for name, allowed in groups.items()
         }
         return replace(profile, bindings=replace(bindings, **updated))
+
+    return edit_profile(document, profile_id, transform)
+
+
+def set_hypershift_bindings(
+    document: str,
+    profile_id: str,
+    replacements: Mapping[LogicalControlId, Action | None],
+) -> str:
+    """Replace or remove Hypershift-layer actions for several controls in one revision bump."""
+    from naga_control.domain.profiles import Bindings
+
+    def transform(profile: Profile) -> Profile:
+        groups = {
+            "common": COMMON_CONTROL_IDS,
+            "plate_2": PLATE_CONTROL_IDS[2],
+            "plate_6": PLATE_CONTROL_IDS[6],
+            "plate_12": PLATE_CONTROL_IDS[12],
+        }
+        unknown = [
+            control
+            for control in replacements
+            if not any(control in allowed for allowed in groups.values())
+        ]
+        if unknown:
+            raise KeyError(", ".join(sorted(unknown)))
+        layer = profile.bindings.hypershift or Bindings(
+            common=(), plate_2=(), plate_6=(), plate_12=()
+        )
+        updated = {
+            name: _replace_group(getattr(layer, name), replacements, allowed)
+            for name, allowed in groups.items()
+        }
+        new_layer = (
+            Bindings(
+                common=updated["common"],
+                plate_2=updated["plate_2"],
+                plate_6=updated["plate_6"],
+                plate_12=updated["plate_12"],
+            )
+            if any(updated.values())
+            else None
+        )
+        return replace(profile, bindings=replace(profile.bindings, hypershift=new_layer))
 
     return edit_profile(document, profile_id, transform)
 
@@ -171,6 +262,53 @@ def active_profile_id(configuration: Configuration) -> str:
     return configuration.active_profile
 
 
+def export_profile_document(document: str, profile_id: str) -> str:
+    """Serialize a standalone TOML document containing only ``profile_id`` and shared macros."""
+    cfg = parse_toml(document)
+    prof = cfg.profile(profile_id)
+    standalone = Configuration(
+        revision=1,
+        default_profile=profile_id,
+        active_profile=profile_id,
+        profiles=((profile_id, prof),),
+        mode=cfg.mode,
+        macros=cfg.macros,
+    )
+    return dump_toml(standalone)
+
+
+def import_profile_document(
+    document: str, imported_toml: str, new_id: str | None = None
+) -> str:
+    """Import the active profile (and any new macros) from ``imported_toml`` into ``document``."""
+    imported = parse_toml(imported_toml)
+    source_id = imported.active_profile
+    source_prof = imported.profile(source_id)
+
+    def transform(cfg: Configuration) -> Configuration:
+        existing_ids = {pid for pid, _ in cfg.profiles}
+        target_id = new_id or source_id
+        if target_id in existing_ids:
+            base = f"{target_id}-imported"
+            target_id = base
+            idx = 2
+            while target_id in existing_ids:
+                target_id = f"{base}-{idx}"
+                idx += 1
+        existing_macros = {mid for mid, _ in cfg.macros}
+        merged_macros = cfg.macros + tuple(
+            (mid, mdef) for mid, mdef in imported.macros if mid not in existing_macros
+        )
+        return replace(
+            cfg,
+            active_profile=target_id,
+            profiles=(*cfg.profiles, (target_id, source_prof)),
+            macros=merged_macros,
+        )
+
+    return edit_configuration(document, transform)
+
+
 def duplicate_profile(document: str, source_id: str, new_id: str, display_name: str) -> str:
     """Add a copy of one profile under a new identifier."""
 
@@ -180,6 +318,23 @@ def duplicate_profile(document: str, source_id: str, new_id: str, display_name: 
             raise ConfigValidationError("profiles", f"profile {new_id!r} already exists")
         copy = replace(source, display_name=display_name)
         return replace(configuration, profiles=(*configuration.profiles, (new_id, copy)))
+
+    return edit_configuration(document, transform)
+
+
+def create_fresh_profile(document: str, new_id: str, display_name: str) -> str:
+    """Create a brand-new profile from default bindings and activate it."""
+    from naga_control.domain.defaults import default_configuration
+
+    def transform(configuration: Configuration) -> Configuration:
+        if new_id in {identifier for identifier, _ in configuration.profiles}:
+            raise ConfigValidationError("profiles", f"profile {new_id!r} already exists")
+        fresh = replace(default_configuration().profile("default"), display_name=display_name)
+        return replace(
+            configuration,
+            active_profile=new_id,
+            profiles=(*configuration.profiles, (new_id, fresh)),
+        )
 
     return edit_configuration(document, transform)
 

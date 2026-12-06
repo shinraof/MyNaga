@@ -119,6 +119,16 @@ class NagaControlInterface(ServiceInterface):
         await self._wait_ready()
         return await self.end_calibration_state()
 
+    @method()
+    async def SetProfilePinned(  # pyright: ignore[reportUnknownParameterType]
+        self,
+        pinned: "b",  # noqa: F821  # pyright: ignore[reportUndefinedVariable, reportUnknownParameterType]
+    ) -> "b":  # noqa: F821  # pyright: ignore[reportUndefinedVariable, reportUnknownParameterType]
+        await self._wait_ready()
+        return self.set_profile_pinned(
+            bool(pinned),  # pyright: ignore[reportUnknownArgumentType]
+        )
+
     def snapshot_document(self) -> str:
         return json.dumps(self._service.snapshot(), sort_keys=True, separators=(",", ":"))
 
@@ -147,3 +157,7 @@ class NagaControlInterface(ServiceInterface):
             return await self._service.select_profile(profile_id)
         except UnknownProfileError as exc:
             raise DBusError(f"{_ERROR_PREFIX}.UnknownProfile", str(exc)) from exc
+
+    def set_profile_pinned(self, pinned: bool) -> bool:
+        setter = getattr(self._service, "set_profile_pinned", None)
+        return bool(setter(pinned)) if callable(setter) else False

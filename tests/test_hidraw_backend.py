@@ -27,6 +27,7 @@ class _ScriptedTransport:
     scroll_accel: int = 1
     smart_reel: int = 1
     poll_rate_code: int = 0x01
+    plate_code: int = 0x03
     closed: bool = False
 
     def __post_init__(self) -> None:
@@ -45,6 +46,8 @@ class _ScriptedTransport:
             args = b"\x02\x01"
         elif cls_id == (0x00, 0x85):
             args = bytes((self.poll_rate_code,))
+        elif cls_id == (0x00, 0xB9):
+            args = bytes((self.plate_code,))
         elif cls_id == (0x00, 0x05):
             self.poll_rate_code = req.arguments[0]
         elif cls_id == (0x07, 0x80):
@@ -142,6 +145,7 @@ def test_rescan_dual_transport_prefers_wired_without_conflict() -> None:
     assert opened_paths == ["/dev/hidraw-wired"]
     assert state.firmware_version == "v2.01"
     assert state.poll_rate == 1000
+    assert state.attached_plate == 12
 
     # Unplugging wired falls back seamlessly to hyperspeed.
     state2 = backend.rescan((_conn("hyperspeed"),))

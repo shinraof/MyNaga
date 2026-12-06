@@ -26,6 +26,7 @@ type HardwareIssueCode = Literal[
     "ambiguous_matching_device",
 ]
 type HardwareScrollMode = Literal["tactile", "free_spin", "precision_tactile"]
+type HardwarePlateLayout = Literal[2, 6, 12]
 type DeviceMode = Literal["software", "firmware"]
 type DeviceModeErrorCode = Literal[
     "unavailable", "unsupported", "invalid_response", "read_failed", "write_failed", "mismatch"
@@ -88,6 +89,7 @@ class HardwareState:
     battery_percent: float | None = None
     charging: bool | None = None
     firmware_version: str | None = None
+    attached_plate: HardwarePlateLayout | None = None
 
     def __post_init__(self) -> None:
         if type(self.generation) is not int or self.generation < 0:

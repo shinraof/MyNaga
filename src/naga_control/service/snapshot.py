@@ -12,6 +12,7 @@ def snapshot_document(
     observed_mode: DeviceMode | None,
     mode_error: str | None,
     has_session: bool,
+    profile_pinned: bool = False,
 ) -> dict[str, object]:
     ready = (
         state is not None
@@ -35,6 +36,7 @@ def snapshot_document(
         "observed_mode": observed_mode,
         "mode_ready": ready,
         "mode_error": mode_error,
+        "profile_pinned": profile_pinned,
         "observed": observed_hardware(state),
     }
 
@@ -56,4 +58,5 @@ def observed_hardware(state: HardwareState | None) -> dict[str, object]:
         "battery_percent": state.battery_percent,
         "charging": state.charging,
         "firmware_version": state.firmware_version,
+        "attached_plate": state.attached_plate,
     }

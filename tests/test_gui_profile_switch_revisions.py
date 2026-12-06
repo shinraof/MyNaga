@@ -117,7 +117,9 @@ def _checked(tray: TrayIcon) -> list[str]:
 
 def _dirty(window: MainWindow) -> None:
     window.settings.dpi.rows[0].x_spin.setValue(2300)
-    window.buttons.rows[0].kind_box.setCurrentText("disabled")
+    window.buttons.select_control("dpi_up")
+    drawer = window.buttons.drawer
+    drawer.category_box.setCurrentIndex(drawer.category_box.findData("disabled"))
     window.device.power.idle_spin.setValue(420)
     plate = window.device.profiles.plate_box
     plate.setCurrentIndex(plate.findData(6))
@@ -125,8 +127,9 @@ def _dirty(window: MainWindow) -> None:
 
 
 def _assert_drafts(window: MainWindow) -> None:
+    window.buttons.select_control("dpi_up")
     assert window.settings.dpi.rows[0].x_spin.value() == 2300
-    assert window.buttons.rows[0].kind_box.currentText() == "disabled"
+    assert window.buttons.drawer.category_box.currentData() == "disabled"
     assert window.device.power.idle_spin.value() == 420
     assert window.device.profiles.has_unsaved_changes()
     assert window.device.profiles.draft_label.text() != ""

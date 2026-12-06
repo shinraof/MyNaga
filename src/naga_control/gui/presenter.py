@@ -83,10 +83,10 @@ class GuiPresenter:
             return
         await self.refresh()
 
-    async def begin_macro_recording(self) -> bool:
+    async def begin_macro_recording(self, *, record_mouse_move: bool = False) -> bool:
         try:
             client = await self._ensure_client()
-            return await client.begin_macro_recording()
+            return await client.begin_macro_recording(record_mouse_move=record_mouse_move)
         except Exception as exc:
             await self._drop_client(_describe(exc))
             return False
@@ -116,6 +116,16 @@ class GuiPresenter:
         if document is None or parse_toml(document).active_profile != profile_id:
             return ApplyOutcome.INVALID
         return ApplyOutcome.APPLIED
+
+    async def set_profile_pinned(self, pinned: bool) -> bool:
+        try:
+            client = await self._ensure_client()
+            result = await client.set_profile_pinned(pinned)
+        except Exception as exc:
+            await self._drop_client(_describe(exc))
+            return False
+        await self.refresh()
+        return result
 
     async def apply_configuration(self, document: str) -> ApplyOutcome:
         expected = self._model.configuration_revision

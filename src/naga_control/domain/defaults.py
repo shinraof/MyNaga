@@ -28,6 +28,7 @@ def default_configuration() -> Configuration:
                 Binding(as_logical_control("dpi_up"), DeviceAction("dpi_stage_up")),
                 Binding(as_logical_control("dpi_down"), DeviceAction("dpi_stage_down")),
                 Binding(as_logical_control("ring_finger"), KeyAction("left_alt")),
+                Binding(as_logical_control("profile_button"), DeviceAction("profile_next")),
             ),
             plate_2=(
                 Binding(as_logical_control("side_2_front"), MouseButtonAction("back")),

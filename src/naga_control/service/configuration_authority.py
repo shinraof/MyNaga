@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from naga_control.config import dump_toml, parse_toml
 from naga_control.domain.defaults import default_configuration
-from naga_control.domain.profiles import Configuration
+from naga_control.domain.profiles import Configuration, PlateLayout
 from naga_control.ports.config_store import ConfigurationStore
 
 
@@ -73,5 +73,43 @@ class ConfigurationAuthority:
         if profile_id not in {identifier for identifier, _ in current.profiles}:
             raise UnknownProfileError(f"unknown profile {profile_id!r}")
         updated = replace(current, active_profile=profile_id, revision=current.revision + 1)
+        self.save(updated)
+        return updated.revision
+
+    def set_plate_layout(self, profile_id: str, plate_layout: PlateLayout) -> int:
+        current = self.require_current()
+        if profile_id not in {identifier for identifier, _ in current.profiles}:
+            raise UnknownProfileError(f"unknown profile {profile_id!r}")
+        updated_profiles = tuple(
+            (pid, replace(prof, plate_layout=plate_layout) if pid == profile_id else prof)
+            for pid, prof in current.profiles
+        )
+        updated = replace(current, profiles=updated_profiles, revision=current.revision + 1)
+        self.save(updated)
+        return updated.revision
+
+    def activate_for_plate(
+        self, plate_layout: PlateLayout, *, allow_profile_switch: bool = True
+    ) -> int | None:
+        current = self.require_current()
+        target_id = current.active_profile
+        if allow_profile_switch:
+            for pid, prof in current.profiles:
+                if prof.trigger_plate == plate_layout:
+                    target_id = pid
+                    break
+        target_profile = current.profile(target_id)
+        if target_id == current.active_profile and target_profile.plate_layout == plate_layout:
+            return None
+        updated_profiles = tuple(
+            (pid, replace(prof, plate_layout=plate_layout) if pid == target_id else prof)
+            for pid, prof in current.profiles
+        )
+        updated = replace(
+            current,
+            active_profile=target_id,
+            profiles=updated_profiles,
+            revision=current.revision + 1,
+        )
         self.save(updated)
         return updated.revision

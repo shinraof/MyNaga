@@ -37,6 +37,7 @@ class ServiceSnapshotView:
     mode_ready: bool = False
     mode_error: str | None = None
     error_code: str | None = None
+    profile_pinned: bool = False
 
 
 def parse_snapshot(document: str) -> ServiceSnapshotView:
@@ -66,6 +67,7 @@ def parse_snapshot(document: str) -> ServiceSnapshotView:
         mode_ready=payload.get("mode_ready") is True,
         mode_error=_optional_str(payload.get("mode_error")),
         error_code=_optional_str(payload.get("error_code")),
+        profile_pinned=payload.get("profile_pinned") is True,
     )
 
 

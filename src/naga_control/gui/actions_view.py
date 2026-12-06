@@ -43,6 +43,7 @@ _CONTROL_LABELS: dict[str, str] = {
     "left_click": "Left click",
     "right_click": "Right click",
     "middle_click": "Middle click",
+    "profile_button": "Profile button",
     "side_2_front": "Side front",
     "side_2_rear": "Side rear",
 }

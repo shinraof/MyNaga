@@ -8,7 +8,13 @@ import time
 from collections.abc import Callable, Mapping
 
 from naga_control.domain.intents import KeyOutputIntent, MacroIntent, MouseButtonOutputIntent
-from naga_control.domain.macros import DelayStep, KeyStep, MacroDefinition, MouseButtonStep
+from naga_control.domain.macros import (
+    DelayStep,
+    KeyStep,
+    MacroDefinition,
+    MouseButtonStep,
+    MouseMoveStep,
+)
 from naga_control.ports.output import KeyboardOutput, MouseOutput
 
 logger = logging.getLogger(__name__)
@@ -111,6 +117,10 @@ class MacroScheduler:
                             MouseButtonOutputIntent(step.button, 1 if step.pressed else 0)
                         )
                         _track_held(held_stack, "mouse", step.button, step.pressed)
+                    elif isinstance(step, MouseMoveStep):
+                        emit_move = getattr(self._mouse, "emit_move", None)
+                        if callable(emit_move):
+                            emit_move(step.dx, step.dy)
                     else:
                         delay_ms = self._resolve_delay_ms(macro, step)
                         if delay_ms > 0:

@@ -33,6 +33,7 @@ from naga_control.config.macros_toml import parse_macro_action, parse_macros_tab
 from naga_control.config.profile_extras_toml import (
     parse_auto_match,
     parse_sensor_rotation_angle,
+    parse_trigger_plate,
     parse_turbo_mode,
 )
 from naga_control.domain.actions import (
@@ -83,9 +84,12 @@ PROFILE_FIELDS = frozenset(
         "poll_rate",
         "sensor_rotation_angle",
         "auto_match",
+        "trigger_plate",
     }
 )
-PROFILE_OPTIONAL_FIELDS = frozenset({"poll_rate", "sensor_rotation_angle", "auto_match"})
+PROFILE_OPTIONAL_FIELDS = frozenset(
+    {"poll_rate", "sensor_rotation_angle", "auto_match", "trigger_plate"}
+)
 
 
 def parse_toml(document: str) -> Configuration:
@@ -135,6 +139,7 @@ def _parse_profile(value: object, path: str) -> Profile:
         poll_rate=_parse_poll_rate(table, path),
         sensor_rotation_angle=parse_sensor_rotation_angle(table, path),
         auto_match=parse_auto_match(table, path),
+        trigger_plate=parse_trigger_plate(table, path),
     )
 
 

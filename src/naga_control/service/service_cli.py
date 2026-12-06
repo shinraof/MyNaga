@@ -11,13 +11,16 @@ from typing import Protocol
 
 from naga_control.adapters.compositor.hyprland import HyprlandAutoProfileMonitor
 from naga_control.adapters.evdev.discovery import discover_naga_connections
+from naga_control.adapters.hidraw.plate_monitor import HidrawPlateMonitor
 from naga_control.adapters.openrazer.lifecycle_monitor import OpenRazerLifecycleMonitor
 from naga_control.application.service_factory import create_service
 from naga_control.domain.hardware import HardwareState
+from naga_control.ipc.macros_service import NagaMacrosInterface
 from naga_control.ipc.server import SessionBus, connect_session_bus, publish_service
 from naga_control.ipc.service import NagaControlInterface
 from naga_control.ports.hardware import NagaTopology
 from naga_control.service.hotplug import create_udev_topology_watcher
+from naga_control.service.notifications import DesktopNotifier
 from naga_control.service.power_lifecycle import LogindLifecycleMonitor
 
 
@@ -64,7 +67,8 @@ def main() -> int:
     args = build_parser().parse_args()
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO)
     try:
-        service = create_service()
+        notifier = DesktopNotifier()
+        service = create_service(notifier=notifier)
         backend_choice = os.environ.get("NAGA_CONTROL_BACKEND", "hidraw").strip().lower()
         openrazer_lifecycle = (
             OpenRazerLifecycleMonitor(_PhysicalTopology(), service)
@@ -73,6 +77,9 @@ def main() -> int:
         )
         power_lifecycle = LogindLifecycleMonitor(service)
         auto_profile_lifecycle = HyprlandAutoProfileMonitor(service)
+        plate_lifecycle = HidrawPlateMonitor(service)
+        service.add_pin_listener(auto_profile_lifecycle.set_pinned)
+        service.add_pin_listener(plate_lifecycle.set_pinned)
         asyncio.run(
             run(
                 service,
@@ -80,6 +87,8 @@ def main() -> int:
                 openrazer_lifecycle=openrazer_lifecycle,
                 power_lifecycle=power_lifecycle,
                 auto_profile_lifecycle=auto_profile_lifecycle,
+                plate_lifecycle=plate_lifecycle,
+                macros_interface=NagaMacrosInterface(service),
             )
         )
     except KeyboardInterrupt:
@@ -100,6 +109,8 @@ async def run(
     openrazer_lifecycle: AuxiliaryLifecycle | None = None,
     power_lifecycle: AuxiliaryLifecycle | None = None,
     auto_profile_lifecycle: AuxiliaryLifecycle | None = None,
+    plate_lifecycle: AuxiliaryLifecycle | None = None,
+    macros_interface: NagaMacrosInterface | None = None,
 ) -> None:
     """Run until SIGINT/SIGTERM and always release outputs through service shutdown."""
     stopped = stop_event or asyncio.Event()
@@ -113,11 +124,13 @@ async def run(
     lifecycle_start_attempted = False
     power_start_attempted = False
     auto_profile_start_attempted = False
+    plate_start_attempted = False
     body_failed = False
     try:
         bus = await bus_factory()
         interface = NagaControlInterface(service, ready=False)
-        await publish_service(bus, interface)
+        extra = (macros_interface,) if macros_interface is not None else ()
+        await publish_service(bus, interface, extra_interfaces=extra)
         if stopped.is_set():
             return
         service_start_attempted = True
@@ -137,6 +150,11 @@ async def run(
         if auto_profile_lifecycle is not None:
             auto_profile_start_attempted = True
             await auto_profile_lifecycle.start()
+        if stopped.is_set():
+            return
+        if plate_lifecycle is not None:
+            plate_start_attempted = True
+            await plate_lifecycle.start()
         if stopped.is_set():
             return
         if topology_watcher is not None:
@@ -170,6 +188,8 @@ async def run(
                 stoppers.insert(0, power_lifecycle.stop)
             if auto_profile_start_attempted and auto_profile_lifecycle is not None:
                 stoppers.insert(0, auto_profile_lifecycle.stop)
+            if plate_start_attempted and plate_lifecycle is not None:
+                stoppers.insert(0, plate_lifecycle.stop)
             for stop in stoppers:
                 try:
                     await stop()

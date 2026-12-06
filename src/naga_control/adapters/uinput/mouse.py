@@ -23,6 +23,9 @@ class UInputLike(Protocol):
 
 class _Ecodes(Protocol):
     EV_KEY: int
+    EV_REL: int
+    REL_X: int
+    REL_Y: int
     BTN_LEFT: int
     BTN_RIGHT: int
     BTN_MIDDLE: int
@@ -49,11 +52,21 @@ class VirtualMouse(MouseOutput):
     """Emit fixed mouse-button intents and fail closed after output errors."""
 
     def __init__(
-        self, device: UInputLike, *, event_type: int, button_codes: Mapping[str, int]
+        self,
+        device: UInputLike,
+        *,
+        event_type: int,
+        button_codes: Mapping[str, int],
+        rel_event_type: int = 2,
+        rel_x_code: int = 0,
+        rel_y_code: int = 1,
     ) -> None:
         self._device = device
         self._event_type = event_type
         self._button_codes = dict(button_codes)
+        self._rel_event_type = rel_event_type
+        self._rel_x_code = rel_x_code
+        self._rel_y_code = rel_y_code
         self._held_codes: set[int] = set()
         self._closed = False
 
@@ -73,6 +86,21 @@ class VirtualMouse(MouseOutput):
             raise
         if intent.value == 0:
             self._held_codes.discard(code)
+
+    def emit_move(self, dx: int, dy: int) -> None:
+        if self._closed:
+            raise OSError("virtual mouse is closed")
+        if dx == 0 and dy == 0:
+            return
+        try:
+            if dx != 0:
+                self._device.write(self._rel_event_type, self._rel_x_code, dx)
+            if dy != 0:
+                self._device.write(self._rel_event_type, self._rel_y_code, dy)
+            self._device.syn()
+        except Exception:
+            self._fail_closed()
+            raise
 
     def release_all(self) -> None:
         if self._closed:
@@ -132,7 +160,10 @@ def create_virtual_mouse() -> VirtualMouse:
         "forward": ecodes.BTN_FORWARD,
     }
     device = factory(
-        events={ecodes.EV_KEY: tuple(button_codes.values())},
+        events={
+            ecodes.EV_KEY: tuple(button_codes.values()),
+            ecodes.EV_REL: (ecodes.REL_X, ecodes.REL_Y),
+        },
         name=VIRTUAL_MOUSE_NAME,
         phys=VIRTUAL_MOUSE_PHYS,
         bustype=ecodes.BUS_VIRTUAL,
@@ -140,4 +171,11 @@ def create_virtual_mouse() -> VirtualMouse:
         product=VIRTUAL_PRODUCT_ID,
         version=VIRTUAL_VERSION,
     )
-    return VirtualMouse(device, event_type=ecodes.EV_KEY, button_codes=button_codes)
+    return VirtualMouse(
+        device,
+        event_type=ecodes.EV_KEY,
+        button_codes=button_codes,
+        rel_event_type=ecodes.EV_REL,
+        rel_x_code=ecodes.REL_X,
+        rel_y_code=ecodes.REL_Y,
+    )

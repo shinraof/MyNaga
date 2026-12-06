@@ -179,3 +179,24 @@ def test_dpi_stages_and_scroll_and_lighting() -> None:
     assert transport.sent[-1].arguments[:9] == bytes((0x01, LED_THUMB_GRID, 0x01, 0, 0, 1, 0, 255, 0))
     client.set_led_effect(LED_LOGO, LightingEffect(kind="wave", direction="right"))
     assert transport.sent[-1].arguments[:6] == bytes((0x01, LED_LOGO, 0x04, 0x02, 0x28, 0x00))
+
+
+def test_get_attached_plate_decodes_known_codes() -> None:
+    transport = _FakeHidrawTransport(
+        [
+            _ok(0x00, 0xB9, b"\x00", data_size=1),
+            _ok(0x00, 0xB9, b"\x01", data_size=1),
+            _ok(0x00, 0xB9, b"\x03", data_size=1),
+            _ok(0x00, 0xB9, b"\x04", data_size=1),
+            _ok(0x00, 0xB9, b"\xff", data_size=1),
+        ]
+    )
+    client = Protocol25Client(transport, sleep_fn=lambda _: None)
+
+    assert client.get_attached_plate() is None
+    assert client.get_attached_plate() == 2
+    assert client.get_attached_plate() == 12
+    assert client.get_attached_plate() == 6
+    with pytest.raises(Protocol25Error) as exc_info:
+        client.get_attached_plate()
+    assert exc_info.value.code == "invalid_response"

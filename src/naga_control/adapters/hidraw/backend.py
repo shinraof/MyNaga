@@ -290,6 +290,7 @@ class HidrawProtocol25Backend:
             battery_percent=_optional(client.get_battery_percent),
             charging=_optional(client.get_charging),
             firmware_version=_optional(client.get_firmware_version),
+            attached_plate=_optional(client.get_attached_plate),
         )
 
     def _operation_failure(self, code: HardwareIssueCode, message: str) -> HardwareState:

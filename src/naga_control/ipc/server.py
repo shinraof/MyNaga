@@ -12,7 +12,7 @@ from naga_control.ipc.service import BUS_NAME, OBJECT_PATH, NagaControlInterface
 
 class SessionBus(Protocol):
     async def request_name(self, name: str, flags: NameFlag = NameFlag.NONE) -> object: ...
-    def export(self, path: str, interface: NagaControlInterface) -> None: ...
+    def export(self, path: str, interface: object) -> None: ...
     def disconnect(self) -> None: ...
 
 
@@ -46,9 +46,16 @@ async def connect_session_bus() -> SessionBus:
         raise
 
 
-async def publish_service(bus: SessionBus, interface: NagaControlInterface) -> None:
+async def publish_service(
+    bus: SessionBus,
+    interface: NagaControlInterface,
+    *,
+    extra_interfaces: tuple[object, ...] = (),
+) -> None:
     """Export and reserve the public name; the interface separately gates readiness."""
     bus.export(OBJECT_PATH, interface)
+    for extra in extra_interfaces:
+        bus.export(OBJECT_PATH, extra)
     reply = await bus.request_name(BUS_NAME, NameFlag.DO_NOT_QUEUE)
     if reply not in {RequestNameReply.PRIMARY_OWNER, RequestNameReply.ALREADY_OWNER}:
         raise RuntimeError("Naga Control session bus name is already owned")

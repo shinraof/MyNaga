@@ -8,6 +8,7 @@ from typing import cast
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QHBoxLayout,
@@ -23,7 +24,13 @@ from PySide6.QtWidgets import (
 from naga_control.config import parse_toml
 from naga_control.config.macros_toml import macro_definition_from_dict
 from naga_control.domain.errors import ConfigValidationError
-from naga_control.domain.macros import DelayStep, KeyStep, MacroDefinition, MacroDelayMode
+from naga_control.domain.macros import (
+    DelayStep,
+    KeyStep,
+    MacroDefinition,
+    MacroDelayMode,
+    MouseMoveStep,
+)
 from naga_control.gui.macro_editors import delete_macro, upsert_macro
 from naga_control.gui.models import ServiceModel
 from naga_control.gui.presenter import GuiPresenter
@@ -59,6 +66,8 @@ class MacrosPage(QWidget):
         btn_row.addWidget(self.record_button)
         btn_row.addWidget(self.delete_button)
         left.addLayout(btn_row)
+        self.record_mouse_move_cb = QCheckBox("Record Mouse Movement")
+        left.addWidget(self.record_mouse_move_cb)
         layout.addLayout(left, 1)
 
         right = QVBoxLayout()
@@ -84,9 +93,12 @@ class MacrosPage(QWidget):
         right.addWidget(self.steps_list)
 
         save_row = QHBoxLayout()
+        self.remove_step_button = QPushButton("Remove Step")
+        self.remove_step_button.clicked.connect(self._remove_selected_step)
         self.save_button = QPushButton("Save Macro")
         self.save_button.clicked.connect(self._save_selected)
         self.status_label = QLabel("")
+        save_row.addWidget(self.remove_step_button)
         save_row.addWidget(self.save_button)
         save_row.addWidget(self.status_label, 1)
         right.addLayout(save_row)
@@ -137,6 +149,8 @@ class MacrosPage(QWidget):
                 self.steps_list.addItem(f"Key {step.key} {'down' if step.pressed else 'up'}")
             elif isinstance(step, DelayStep):
                 self.steps_list.addItem(f"Delay {step.milliseconds} ms")
+            elif isinstance(step, MouseMoveStep):
+                self.steps_list.addItem(f"Mouse move ({step.dx:+d}, {step.dy:+d})")
             else:
                 self.steps_list.addItem(
                     f"Mouse {step.button} {'down' if step.pressed else 'up'}"
@@ -146,8 +160,13 @@ class MacrosPage(QWidget):
         if not self._recording:
             self._recording = True
             self.record_button.setText("Stop Recording")
-            self.status_label.setText("Recording keyboard + clicks...")
-            self._run(self.presenter.begin_macro_recording)
+            include_move = self.record_mouse_move_cb.isChecked()
+            self.status_label.setText(
+                "Recording keyboard + mouse + movement..."
+                if include_move
+                else "Recording keyboard + clicks..."
+            )
+            self._run(lambda: self.presenter.begin_macro_recording(record_mouse_move=include_move))
         else:
             self._recording = False
             self.record_button.setText("Record")
@@ -169,6 +188,22 @@ class MacrosPage(QWidget):
         self._macros[macro_id] = macro
         self._show_steps(macro)
         self.status_label.setText(f"Recorded {len(macro.steps)} steps (unsaved).")
+
+    def _remove_selected_step(self) -> None:
+        macro_id = self.id_edit.text().strip()
+        existing = self._macros.get(macro_id)
+        row = self.steps_list.currentRow()
+        if existing is None or row < 0 or row >= len(existing.steps):
+            return
+        if len(existing.steps) <= 1:
+            self.status_label.setText("A macro must keep at least 1 step.")
+            return
+        remaining = existing.steps[:row] + existing.steps[row + 1 :]
+        updated = replace(existing, steps=remaining)
+        self._macros[macro_id] = updated
+        self._show_steps(updated)
+        self.steps_list.setCurrentRow(min(row, len(remaining) - 1))
+        self.status_label.setText(f"Removed step {row + 1} (unsaved).")
 
     def _save_selected(self) -> None:
         doc = self.model.configuration_document

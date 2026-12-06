@@ -18,12 +18,61 @@ installing or upgrading.
 
 ### Fixed
 
+## [0.6.0] - 2026-12-06
+
+This release introduces direct userspace `hidraw` Protocol 2.5 control for the
+Razer Naga V3 Pro, a Synapse 4-inspired dark GUI with interactive mouse artwork
+and top profile bar, hardware magnetic side-plate detection, userspace vendor
+button decoding, desktop OSD notifications, Hypershift dual-layer remapping,
+Hyprland per-app auto-profile switching, and live macro recording with
+coalesced mouse-movement steps.
+
+### Added
+
+- Direct `hidraw` Protocol 2.5 backend for Razer Naga V3 Pro (wired `1532:00E7`
+  and HyperSpeed `1532:00E8` dual-transport handoff with wired priority), udev
+  `uaccess` rules, and `systemd-logind` sleep/wake lifecycle.
+- Hardware magnetic side-plate hot-swap detection (`HidrawPlateMonitor` via
+  Report ID `0x05`) and startup side-plate read
+  (`Protocol25Client.get_attached_plate()` via Protocol 2.5 `(0x00, 0xB9)`),
+  with per-profile `trigger_plate` auto-switching.
+- Userspace Report ID `0x04` vendor button decoding (`dpi_up`, `dpi_down`,
+  `top_front`, `top_rear`, `ring_finger`, and underside `profile_button`
+  defaulting to `profile_next`).
+- Synapse 4-inspired dark GUI (`SynapseMouseCanvas`, `SynapseBindingDrawer`,
+  `SynapseProfileBar`, `SynapseProfileDialog`) with top profile bar, Pin
+  Profile (`SetProfilePinned` D-Bus), TOML profile import/export, and Hyprland
+  `.socket2.sock` per-app auto-profile switching.
+- Desktop OSD notifications (`DesktopNotifier` over
+  `org.freedesktop.Notifications`) for DPI stage, profile, and side-plate
+  switches.
+- Dual-layer Hypershift (hold & toggle), Turbo (hold & toggle), DPI clutch,
+  Launch actions, host-side `SensorRotator` (`-44..+44` deg), expanded 125-key
+  vocabulary (including `f13`–`f24` and media keys), and
+  `dpi_stage_cycle` / `profile_next` / `profile_previous`.
+- Drift-compensated `MacroScheduler`, `MouseMoveStep` (`EV_REL` playback),
+  live `evdev` `MacroRecorder` with 16 ms coalesced mouse movement capture,
+  `org.nagacontrol.Macros1` D-Bus interface, and `MacrosPage`
+  recording/editing controls.
+
+### Changed
+
+- Replaced the legacy `ProfilesPage` on the Device tab with the always-visible
+  top `SynapseProfileBar` and 4-tab layout (`Device`, `Buttons`, `Macros`,
+  `Settings`).
+
+### Fixed
+
 - AppImage startup reuses matching OpenRazer package-cache links without writes.
   Cache preparation failures now report exit status 75; the packaged user service
   does not retry that status and limits other failures to three starts per five
   minutes with ten seconds between retries, preventing persistent-failure mount
   storms while preserving `KillMode=mixed` shutdown ordering. Existing published
   AppImages and installed units are unchanged until upgraded.
+- Eliminated `cycle_profile` self-deadlock on device action execution,
+  `SynapseProfileBar` dropdown open/polling interference, `QComboBox` popup
+  theming, `TrayIcon.pin_profile_action` lifetime crash, and
+  `NagaService._shutdown` error propagation.
 
 ## [0.5.1] - 2026-10-17
 

@@ -1,13 +1,38 @@
 # Release Notes
 
 The root [changelog.md](../changelog.md) is the authoritative versioned release
-history. It contains Unreleased and the dated 0.5.1, 0.5.0, 0.4.0, 0.3.0,
+history. It contains Unreleased and the dated 0.6.0, 0.5.1, 0.5.0, 0.4.0, 0.3.0,
 0.2.0, and 0.1.4 entries. See GitHub releases for current publication status.
 Release publishing extracts only the
 matching version section via `scripts/prepare_release.py`, not this overview
-or the entire changelog. The v0.5.1 GitHub body will be the
+or the entire changelog. The v0.6.0 GitHub body will be the
+matching `## [0.6.0]` section of the root changelog; the v0.5.1 GitHub body is the
 matching `## [0.5.1]` section of the root changelog; the v0.5.0 GitHub body is the
 matching `## [0.5.0]` section of the root changelog.
+
+## v0.6.0
+
+The release body is the matching
+`## [0.6.0]` section in [changelog.md](../changelog.md),
+extracted by `scripts/prepare_release.py`. This overview is not the release
+body. See [GitHub releases](https://github.com/Rainexn0b/naga-control/releases)
+for current publication status.
+
+### Changes in 0.6.0 (summary)
+
+- Direct `hidraw` Protocol 2.5 backend for Razer Naga V3 Pro (`1532:00E7` wired
+  + `1532:00E8` HyperSpeed), `systemd-logind` sleep/wake lifecycle, Report ID
+  `0x05` side-plate hot-swap detection, Protocol 2.5 `(0x00, 0xB9)` startup
+  plate read, and Report ID `0x04` vendor button decoding (`dpi_up`,
+  `dpi_down`, `top_front`, `top_rear`, `ring_finger`, `profile_button`).
+- Synapse 4-inspired dark GUI (`SynapseMouseCanvas`, `SynapseBindingDrawer`,
+  `SynapseProfileBar`, `SynapseProfileDialog`) with top profile bar, Pin
+  Profile (`SetProfilePinned`), TOML profile import/export, desktop OSD
+  notifications, and Hyprland `.socket2.sock` per-app auto-profile switching.
+- Dual-layer Hypershift, hold/toggle Turbo, DPI clutch, Launch actions,
+  host-side `SensorRotator`, 125-key vocabulary, drift-compensated
+  `MacroScheduler`, `MouseMoveStep` (`EV_REL` playback + 16 ms coalesced
+  `evdev` recording), `org.nagacontrol.Macros1`, and `MacrosPage` controls.
 
 ## v0.5.1
 

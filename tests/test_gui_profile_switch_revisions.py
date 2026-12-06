@@ -18,6 +18,7 @@ from naga_control.domain.defaults import default_configuration
 from naga_control.gui.app import MainWindow
 from naga_control.gui.models import ServiceModel
 from naga_control.gui.presenter import ApplyOutcome, GuiPresenter
+from naga_control.gui.synapse_profile_bar import SynapseProfileBar
 from naga_control.gui.tray_icon import TrayIcon
 from naga_control.gui.worker import CoroFactory
 from naga_control.ipc.client import UnknownProfileError
@@ -107,8 +108,8 @@ def _tray(window: MainWindow) -> TrayIcon:
     return tray
 
 
-def _page(window: MainWindow):  # pyright: ignore[reportUnknownParameterType]
-    return window.device.profiles
+def _page(window: MainWindow) -> SynapseProfileBar:
+    return window.profile_bar
 
 
 def _checked(tray: TrayIcon) -> list[str]:
@@ -121,8 +122,6 @@ def _dirty(window: MainWindow) -> None:
     drawer = window.buttons.drawer
     drawer.category_box.setCurrentIndex(drawer.category_box.findData("disabled"))
     window.device.power.idle_spin.setValue(420)
-    plate = window.device.profiles.plate_box
-    plate.setCurrentIndex(plate.findData(6))
     _assert_drafts(window)
 
 
@@ -131,13 +130,10 @@ def _assert_drafts(window: MainWindow) -> None:
     assert window.settings.dpi.rows[0].x_spin.value() == 2300
     assert window.buttons.drawer.category_box.currentData() == "disabled"
     assert window.device.power.idle_spin.value() == 420
-    assert window.device.profiles.has_unsaved_changes()
-    assert window.device.profiles.draft_label.text() != ""
     for editor in (
         window.settings,
         window.buttons,
         window.device.power,
-        window.device.profiles,
     ):
         assert editor.has_unsaved_changes()
 
@@ -184,8 +180,7 @@ async def test_dirty_profile_switch_waits_for_confirmed_apply(
         if source == "tray":
             tray.profile_actions["other"].trigger()
         else:
-            page.profiles_box.setCurrentIndex(page.profiles_box.findData("other"))
-            page.activate_button.click()
+            page.activate_requested.emit("other")
         qapp.processEvents()
         question.assert_called_once()
         assert question.call_args.args[0] is (window if visible else None)
@@ -194,13 +189,13 @@ async def test_dirty_profile_switch_waits_for_confirmed_apply(
         if answer == QMessageBox.StandardButton.No:
             assert not jobs
             assert not client.selected
-            assert page.active_label.text().endswith(f"({original.active_profile})")
+            assert page.profile_box.currentData() == original.active_profile
             return
 
         assert len(jobs) == 1
         assert not tray.profile_menu.isEnabled()
         assert not window.device.isEnabled()
-        page.profiles_box.setCurrentIndex(page.profiles_box.findData("other"))
+        page.activate_requested.emit("other")
         tray.profile_actions["other"].trigger()
         assert len(jobs) == 1
         question.assert_called_once()
@@ -213,7 +208,7 @@ async def test_dirty_profile_switch_waits_for_confirmed_apply(
         assert not task.done()
         assert client.selected == ["other"]
         assert model.configuration_revision == original.revision
-        assert page.active_label.text().endswith(f"({original.active_profile})")
+        assert page.profile_box.currentData() == original.active_profile
         assert _checked(tray) == [original.active_profile]
         _assert_drafts(window)
 
@@ -224,7 +219,7 @@ async def test_dirty_profile_switch_waits_for_confirmed_apply(
         applied = failure == "none"
         active = "other" if applied else original.active_profile
         assert parse_toml(client.document).active_profile == active
-        assert page.active_label.text().endswith(f"({active})")
+        assert page.profile_box.currentData() == active
         assert _checked(tray) == [active]
         assert model.apply_status == ("Profile switched" if applied else "Profile switch failed")
         assert tray.profile_menu.isEnabled() is (failure != "connection")
@@ -234,7 +229,6 @@ async def test_dirty_profile_switch_waits_for_confirmed_apply(
                 window.settings,
                 window.buttons,
                 window.device.power,
-                window.device.profiles,
             ):
                 assert not editor.has_unsaved_changes()
         else:
@@ -269,7 +263,7 @@ async def test_delayed_refresh_cannot_undo_newer_apply_in_page_or_tray(
         assert await presenter.apply_configuration(newer) is ApplyOutcome.APPLIED
         qapp.processEvents()
         tray = _tray(window)
-        assert _page(window).active_label.text().endswith("(other)")
+        assert _page(window).profile_box.currentData() == "other"
         assert _checked(tray) == ["other"]
         notifications: list[bool] = []
         model.add_listener(lambda: notifications.append(True))
@@ -279,7 +273,7 @@ async def test_delayed_refresh_cannot_undo_newer_apply_in_page_or_tray(
         qapp.processEvents()
         assert model.configuration_revision == config.revision + 1
         assert model.configuration_document == newer
-        assert _page(window).active_label.text().endswith("(other)")
+        assert _page(window).profile_box.currentData() == "other"
         assert _checked(tray) == ["other"]
         assert not notifications
     finally:

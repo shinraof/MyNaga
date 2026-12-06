@@ -26,6 +26,7 @@ from naga_control.service.notifications import (
 )
 from naga_control.service.power_lifecycle import select_active_connection
 from naga_control.service.session_lifecycle import SessionLifecycle
+from naga_control.service.shutdown_helpers import run_service_shutdown
 from naga_control.service.snapshot import snapshot_document
 
 logger = logging.getLogger(__name__)
@@ -70,8 +71,10 @@ class NagaService:
         starting = False
         try:
             async with self._lock:
-                if self._stop_task is not None or self._started:
-                    raise RuntimeError("Naga service is already active or stopped")
+                if self._stop_task is not None:
+                    raise RuntimeError("Naga service has been stopped")
+                if self._started:
+                    raise RuntimeError("Naga service is already active")
                 starting = True
                 self._started = True
                 self._config.load()
@@ -85,8 +88,10 @@ class NagaService:
                 return state
         except BaseException:
             if starting:
-                with contextlib.suppress(Exception):
+                try:
                     await self.stop()
+                except Exception as exc:
+                    logger.error("service startup rollback cleanup failed: %s", type(exc).__name__)
             raise
 
     async def _poll_observed_state(self) -> None:
@@ -378,22 +383,11 @@ class NagaService:
     async def stop(self) -> None:
         if self._stop_task is None:
             self._stop_task = asyncio.create_task(self._shutdown())
-        if not self._stop_task.done() and (error := await asyncio.shield(self._stop_task)):
+        elif self._stop_task.done():
+            return
+        if error := await asyncio.shield(self._stop_task):
             raise error
 
     async def _shutdown(self) -> Exception | None:
-        if (poll_task := self._state_poll_task) is not None:
-            self._state_poll_task = None
-            poll_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await poll_task
-        async with self._lock:
-            with contextlib.suppress(Exception):
-                await self._sessions.stop()
-            self._started = False
-            with contextlib.suppress(Exception):
-                await self._worker.stop()
-        if not self._cleanup_tasks:
-            return None
-        results = await asyncio.gather(*tuple(self._cleanup_tasks), return_exceptions=True)
-        return next((item for item in results if isinstance(item, Exception)), None)
+        poll_task, self._state_poll_task = self._state_poll_task, None
+        return await run_service_shutdown(poll_task, self._lock, self._sessions, self._worker, self._cleanup_tasks, lambda: setattr(self, "_started", False))

@@ -93,18 +93,14 @@ def test_device_groups_and_only_selected_plate_selector(qapp: QApplication) -> N
     assert {group.title() for group in page.findChildren(QGroupBox)} == {
         "Connection and Battery",
         "Power",
-        "Software profiles",
         "Updates",
         "OpenRazer setup required",
     }
-    assert page.findChildren(QComboBox) == [page.profiles.profiles_box, page.profiles.plate_box]
+    assert page.findChildren(QComboBox) == []
     assert not hasattr(page.overview, "profiles_box")
-    assert not hasattr(page.profiles, "list_widget")
     assert page.power.header_widget.isHidden()
     assert not page.power.profile_label.isVisible()
     assert page.power.apply_button.text() == "Apply power"
-    assert page.profiles.active_label.text().startswith("Active:")
-    assert page.profiles.activate_button.text() == "Activate"
     assert not page.is_stacked
 
     page.resize(640, 1000)

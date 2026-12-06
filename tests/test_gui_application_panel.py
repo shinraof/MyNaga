@@ -241,7 +241,7 @@ def test_main_window_without_caps_makes_no_host_actions(qapp: QApplication) -> N
     window = MainWindow(presenter, model, sync_run)
     window._poll_timer.stop()  # type: ignore[attr-defined]
     assert window.device.application is None
-    assert window.tabs.count() == 3
+    assert window.tabs.count() == 4
 
 
 def test_wants_hidden_flag() -> None:

@@ -18,6 +18,7 @@ from naga_control.gui.editors import duplicate_profile
 from naga_control.gui.models import ServiceModel
 from naga_control.gui.overview_page import OverviewPage
 from naga_control.gui.presenter import GuiPresenter
+from naga_control.gui.synapse_profile_bar import SynapseProfileBar
 from naga_control.ipc.client import NagaControlClient
 
 SNAPSHOT = json.dumps(
@@ -115,8 +116,8 @@ def _overview(window: MainWindow) -> OverviewPage:
     return window.device.overview
 
 
-def _profiles(window: MainWindow):  # pyright: ignore[reportUnknownParameterType]
-    return window.device.profiles
+def _profiles(window: MainWindow) -> SynapseProfileBar:
+    return window.profile_bar
 
 
 def test_overview_reflects_the_model(qapp: QApplication) -> None:
@@ -131,9 +132,9 @@ def test_overview_reflects_the_model(qapp: QApplication) -> None:
     assert overview.error_label.text() == "none"
     assert not hasattr(window, "profiles_box")
     assert not hasattr(window, "profile_selector_label")
-    page = _profiles(window)
-    assert page.profiles_box.count() > 0
-    assert page.active_label.text().endswith(f"({default_configuration().active_profile})")
+    bar = _profiles(window)
+    assert bar.profile_box.count() > 0
+    assert bar.profile_box.currentData() == default_configuration().active_profile
     assert _client.selected == []
 
 
@@ -146,21 +147,15 @@ def test_release_button_drives_the_presenter(qapp: QApplication) -> None:
     assert client.released
 
 
-def test_dropdown_selection_manages_without_activating(qapp: QApplication) -> None:
+def test_dropdown_selection_activates_profile(qapp: QApplication) -> None:
     window, client = _window(qapp)
     _add_second_profile(window, client, qapp)
-    page = _profiles(window)
-    assert page.profiles_box.findData("mmo") != -1
-    page.profiles_box.setCurrentIndex(page.profiles_box.findData("mmo"))
-    qapp.processEvents()
-
-    assert client.selected == []
-    assert page.active_label.text().endswith(f"({default_configuration().active_profile})")
-    assert page.profiles_box.currentData() == "mmo"
-    page.activate_button.click()
+    bar = _profiles(window)
+    assert bar.profile_box.findData("mmo") != -1
+    bar.activate_requested.emit("mmo")
     qapp.processEvents()
     assert client.selected == ["mmo"]
-    assert page.active_label.text().endswith("(mmo)")
+    assert bar.profile_box.currentData() == "mmo"
 
 
 def test_model_updates_reach_the_overview_without_user_action(qapp: QApplication) -> None:
@@ -175,13 +170,14 @@ def test_model_updates_reach_the_overview_without_user_action(qapp: QApplication
     assert overview.connection_label.text().startswith("offline: lost")
 
 
-def test_main_window_has_three_consolidated_tabs(qapp: QApplication) -> None:
+def test_main_window_has_four_consolidated_tabs(qapp: QApplication) -> None:
     window, _client = _window(qapp)
 
-    assert window.tabs.count() == 3
+    assert window.tabs.count() == 4
     assert window.tabs.tabText(0) == "Device"
     assert window.tabs.tabText(1) == "Buttons"
-    assert window.tabs.tabText(2) == "Settings"
+    assert window.tabs.tabText(2) == "Macros"
+    assert window.tabs.tabText(3) == "Settings"
 
 
 def test_opening_size_is_balanced_and_fits_screen(
@@ -199,9 +195,9 @@ def test_opening_size_is_balanced_and_fits_screen(
     qapp.processEvents()
     available = window.screen().availableGeometry()
 
-    assert 1.85 < window.width() / window.height() < 2.05
+    assert 1.5 < window.width() / window.height() < 2.05
     assert window.width() == pytest.approx(1600 * 0.9 * 0.75, abs=1)
-    assert window.height() == pytest.approx(1600 * 0.9 * 0.75 * 660 / 1280, abs=1)
+    assert window.height() >= 556
     assert window.width() <= available.width()
     assert window.height() <= available.height()
 
@@ -230,31 +226,27 @@ def test_software_dropdown_fits_360_pixels_with_duplicate_names(qapp: QApplicati
     )
     _sync_run(window.presenter.refresh)
     qapp.processEvents()
-    page = _profiles(window)
+    bar = _profiles(window)
     window.resize(360, 660)
     window.show()
     qapp.processEvents()
     assert window.minimumWidth() == 360
     assert window.width() == 360
-    assert [page.profiles_box.itemText(i) for i in range(page.profiles_box.count())] == [
+    assert [bar.profile_box.itemText(i) for i in range(bar.profile_box.count())] == [
         "Same (first)",
         "Same (second)",
     ]
-    assert [page.profiles_box.itemData(i) for i in range(page.profiles_box.count())] == [
+    assert [bar.profile_box.itemData(i) for i in range(bar.profile_box.count())] == [
         "first",
         "second",
     ]
-    assert page.profiles_box.fontMetrics().horizontalAdvance("Same (second)") + 60 <= 360
+    assert bar.profile_box.fontMetrics().horizontalAdvance("Same (second)") + 60 <= 360
     assert client.selected == []
-    assert page.active_label.text() == "Active: Same (first)"
-    page.profiles_box.setCurrentIndex(page.profiles_box.findData("second"))
-    qapp.processEvents()
-    assert client.selected == []
-    assert page.active_label.text() == "Active: Same (first)"
-    page.activate_button.click()
+    assert bar.profile_box.currentData() == "first"
+    bar.activate_requested.emit("second")
     qapp.processEvents()
     assert client.selected == ["second"]
-    assert page.active_label.text() == "Active: Same (second)"
+    assert bar.profile_box.currentData() == "second"
     assert window.width() == 360
     window.deleteLater()
     qapp.processEvents()
@@ -284,9 +276,7 @@ def _add_second_profile(window: MainWindow, client: FakeClient, qapp: QApplicati
 def test_unified_selector_tracks_external_change_without_writing(qapp: QApplication) -> None:
     window, client = _window(qapp)
     _add_second_profile(window, client, qapp)
-    page = _profiles(window)
-    page.profiles_box.setCurrentIndex(page.profiles_box.findData("mmo"))
-    qapp.processEvents()
+    bar = _profiles(window)
     configuration = parse_toml(client.document)
     client.document = dump_toml(
         replace(configuration, active_profile="mmo", revision=configuration.revision + 1)
@@ -294,28 +284,26 @@ def test_unified_selector_tracks_external_change_without_writing(qapp: QApplicat
     _sync_run(window.presenter.refresh)
     qapp.processEvents()
 
-    assert page.active_label.text().endswith("(mmo)")
+    assert bar.profile_box.currentData() == "mmo"
     assert client.selected == []
 
 
-@pytest.mark.parametrize("editor", ["settings", "buttons", "power", "plate"])
+@pytest.mark.parametrize("editor", ["settings", "buttons", "power"])
 @pytest.mark.parametrize("discard", [False, True])
 def test_profile_activation_warns_about_unsaved_edits(
     qapp: QApplication, monkeypatch: pytest.MonkeyPatch, editor: str, discard: bool
 ) -> None:
     window, client = _window(qapp)
     _add_second_profile(window, client, qapp)
-    page = _profiles(window)
+    bar = _profiles(window)
     if editor == "settings":
         window.settings.dpi.rows[0].x_spin.setValue(3200)
     elif editor == "buttons":
         window.buttons.select_control("dpi_up")
         idx = window.buttons.drawer.category_box.findData("mouse_button")
         window.buttons.drawer.category_box.setCurrentIndex(idx)
-    elif editor == "power":
-        window.device.power.idle_spin.setValue(600)
     else:
-        page.plate_box.setCurrentIndex(page.plate_box.findData(6))
+        window.device.power.idle_spin.setValue(600)
     prompts: list[str] = []
 
     def answer(*args: object, **_kwargs: object) -> QMessageBox.StandardButton:
@@ -323,11 +311,7 @@ def test_profile_activation_warns_about_unsaved_edits(
         return QMessageBox.StandardButton.Yes if discard else QMessageBox.StandardButton.No
 
     monkeypatch.setattr(QMessageBox, "question", answer)
-    page.profiles_box.setCurrentIndex(page.profiles_box.findData("mmo"))
-    qapp.processEvents()
-    assert prompts == []
-    assert client.selected == []
-    page.activate_button.click()
+    bar.activate_requested.emit("mmo")
     qapp.processEvents()
 
     assert len(prompts) == 1

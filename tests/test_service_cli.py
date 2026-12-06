@@ -44,6 +44,9 @@ class Service:
     async def end_calibration(self) -> bool:
         return False
 
+    def add_pin_listener(self, callback: object) -> None:
+        del callback
+
 
 class Bus:
     def __init__(self) -> None:

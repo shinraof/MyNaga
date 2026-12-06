@@ -173,7 +173,7 @@ def test_key_tokens_cover_default_bindings_and_modifiers() -> None:
 
 def test_key_tokens_match_the_domain_vocabulary_without_drift() -> None:
     assert set(keyboard.KEY_TOKENS) == OUTPUT_KEY_TOKENS
-    assert len(keyboard.KEY_TOKENS) == len(set(keyboard.KEY_TOKENS)) == 91
+    assert len(keyboard.KEY_TOKENS) == len(set(keyboard.KEY_TOKENS)) == 125
 
 
 def test_keypad_tokens_resolve_to_real_keypad_codes() -> None:

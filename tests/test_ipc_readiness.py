@@ -27,6 +27,7 @@ METHODS: dict[str, tuple[tuple[object, ...], str, str, object]] = {
     "SelectProfile": (("alternate",), "s", "q", 6),
     "BeginCalibration": ((), "", "b", True),
     "EndCalibration": ((), "", "b", False),
+    "SetProfilePinned": ((True,), "b", "b", True),
 }
 
 
@@ -103,6 +104,10 @@ class Service:
     async def end_calibration(self) -> bool:
         self.record("EndCalibration")
         return False
+
+    def set_profile_pinned(self, pinned: bool) -> bool:
+        self.record("SetProfilePinned", pinned)
+        return pinned
 
 
 async def cancel_tasks(tasks: list[asyncio.Task[object]]) -> None:

@@ -72,6 +72,9 @@ def test_factory_creates_a_fixed_non_razer_virtual_mouse(monkeypatch: pytest.Mon
 
     class FakeEcodes:
         EV_KEY = 1
+        EV_REL = 2
+        REL_X = 0
+        REL_Y = 1
         BTN_LEFT = 272
         BTN_RIGHT = 273
         BTN_MIDDLE = 274
@@ -90,7 +93,7 @@ def test_factory_creates_a_fixed_non_razer_virtual_mouse(monkeypatch: pytest.Mon
     assert isinstance(output, VirtualMouse)
     assert created == [
         {
-            "events": {1: (272, 273, 274, 278, 279)},
+            "events": {1: (272, 273, 274, 278, 279), 2: (0, 1)},
             "name": "Naga Control Virtual Mouse",
             "phys": "naga-control/virtual-mouse",
             "bustype": 6,

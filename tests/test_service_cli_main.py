@@ -27,7 +27,8 @@ class MainBoundary:
             if phase in self.errors:
                 raise self.errors[phase]
 
-        def create_service() -> Service:
+        def create_service(*args: object, **kwargs: object) -> Service:
+            del args, kwargs
             record("service")
             return self.service
 

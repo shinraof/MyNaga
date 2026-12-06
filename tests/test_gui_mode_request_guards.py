@@ -48,23 +48,15 @@ def test_activation_blocked_while_config_save_pending(qapp: QApplication) -> Non
     try:
         asyncio.run(presenter.refresh())
         qapp.processEvents()
-        page = widget.device.profiles
+        bar = widget.profile_bar
         model.set_apply_status("applying…")
         qapp.processEvents()
-        page.profiles_box.setCurrentIndex(page.profiles_box.findData("second"))
-        qapp.processEvents()
-        assert not page.activate_button.isEnabled()
-        assert "pending" in page.activate_button.toolTip().lower()
-        assert not page.new_button.isEnabled()
-        assert not page.apply_plate_button.isEnabled()
+        assert not bar.profile_box.isEnabled()
+        assert not bar.menu_button.isEnabled()
         widget._request_profile("second")  # pyright: ignore[reportPrivateUsage]
         qapp.processEvents()
         assert jobs == []
         assert client.selected == []
-        before = client.document
-        page.apply_document(before)  # pyright: ignore[reportPrivateUsage]
-        assert jobs == []
-        assert client.document == before
     finally:
         widget.deleteLater()
         qapp.processEvents()
@@ -82,18 +74,14 @@ async def test_deferred_profile_blocked_after_mode_change_preserves_drafts(
     try:
         await presenter.refresh()
         qapp.processEvents()
-        page = widget.device.profiles
         tray = widget._tray  # pyright: ignore[reportPrivateUsage]
         assert tray is not None
         monkeypatch.setattr(
             QMessageBox, "question", Mock(return_value=QMessageBox.StandardButton.Yes)
         )
         widget.settings.dpi.rows[0].x_spin.setValue(2300)
-        page.profiles_box.setCurrentIndex(page.profiles_box.findData("first"))
-        page.plate_box.setCurrentIndex(page.plate_box.findData(6))
-        assert page.has_unsaved_changes()
-        page.profiles_box.setCurrentIndex(page.profiles_box.findData("second"))
-        page.activate_button.click()
+        assert widget.settings.has_unsaved_changes()
+        widget.profile_bar.activate_requested.emit("second")
         qapp.processEvents()
         assert len(jobs) == 1
         assert not widget.device.isEnabled()
@@ -106,7 +94,6 @@ async def test_deferred_profile_blocked_after_mode_change_preserves_drafts(
         assert widget.device.isEnabled()
         assert widget.settings.dpi.rows[0].x_spin.value() == 2300
         assert widget.settings.has_unsaved_changes()
-        assert page.has_unsaved_changes()
         assert tray.profile_actions["first"].isChecked()
     finally:
         widget.deleteLater()
@@ -206,14 +193,11 @@ async def test_profile_post_confirmation_mutation_blocks_queue(
     try:
         await presenter.refresh()
         qapp.processEvents()
-        page = widget.device.profiles
         tray = widget._tray  # pyright: ignore[reportPrivateUsage]
         assert tray is not None
         assert tray._software_allowed()  # pyright: ignore[reportPrivateUsage]
         widget.settings.dpi.rows[0].x_spin.setValue(2300)
-        page.profiles_box.setCurrentIndex(page.profiles_box.findData("first"))
-        page.plate_box.setCurrentIndex(page.plate_box.findData(6))
-        assert page.has_unsaved_changes()
+        assert widget.settings.has_unsaved_changes()
 
         def mutate_and_yes(*args: object, **kwargs: object) -> QMessageBox.StandardButton:
             if variant == "firmware":
@@ -235,14 +219,12 @@ async def test_profile_post_confirmation_mutation_blocks_queue(
             return QMessageBox.StandardButton.Yes
 
         monkeypatch.setattr(QMessageBox, "question", mutate_and_yes)
-        page.profiles_box.setCurrentIndex(page.profiles_box.findData("second"))
-        page.activate_button.click()
+        widget.profile_bar.activate_requested.emit("second")
         qapp.processEvents()
         assert jobs == []
         assert client.selected == []
         assert widget.settings.dpi.rows[0].x_spin.value() == 2300
         assert widget.settings.has_unsaved_changes()
-        assert page.has_unsaved_changes()
         assert tray.profile_actions["first"].isChecked()
     finally:
         widget.deleteLater()

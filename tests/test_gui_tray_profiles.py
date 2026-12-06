@@ -17,6 +17,7 @@ from naga_control.config import dump_toml, parse_toml
 from naga_control.gui.app import MainWindow
 from naga_control.gui.models import ServiceModel
 from naga_control.gui.presenter import GuiPresenter
+from naga_control.gui.synapse_profile_bar import SynapseProfileBar
 from naga_control.gui.tray_icon import TrayIcon
 from naga_control.gui.worker import CoroFactory
 
@@ -47,8 +48,8 @@ def _tray(window: MainWindow) -> TrayIcon:
     return tray
 
 
-def _page(window: MainWindow):  # pyright: ignore[reportUnknownParameterType]
-    return window.device.profiles
+def _page(window: MainWindow) -> SynapseProfileBar:
+    return window.profile_bar
 
 
 def _checked(tray: TrayIcon) -> list[str]:
@@ -137,24 +138,22 @@ def test_profiles_are_exclusive_authoritative_and_id_based(
     assert tray.onboard_menu.title() == "Onboard / firmware"
     assert not hasattr(widget, "profiles_box")
     assert "not onboard slots" in tray.profile_menu.menuAction().toolTip()
-    assert "does not apply the selected software profile" in page.profiles_box.toolTip()
-    assert [action.text() for action in tray.profile_menu.actions()] == [
+    assert [action.text() for action in tray.profile_actions.values()] == [
         "Same (first)",
         "Same (second)",
         "Third (third)",
     ]
-    assert [page.profiles_box.itemText(i) for i in range(page.profiles_box.count())] == [
+    assert [page.profile_box.itemText(i) for i in range(page.profile_box.count())] == [
         action.text() for action in tray.profile_actions.values()
     ]
-    assert [page.profiles_box.itemData(i) for i in range(page.profiles_box.count())] == [
+    assert [page.profile_box.itemData(i) for i in range(page.profile_box.count())] == [
         "first",
         "second",
         "third",
     ]
     assert all(action.isCheckable() for action in tray.profile_actions.values())
     assert _checked(tray) == ["first"]
-    assert page.active_label.text().endswith("(first)")
-    assert page.profiles_box.currentData() == "first"
+    assert page.profile_box.currentData() == "first"
     assert tray.profile_menu.isEnabled()
     assert tray.scroll_menu.isEnabled()
     assert tray.software_header.text() == "Software controls"
@@ -166,7 +165,7 @@ def test_profiles_are_exclusive_authoritative_and_id_based(
     assert client.selected == ["second"]
     assert parse_toml(client.document).active_profile == "second"
     assert _checked(tray) == ["second"]
-    assert page.active_label.text().endswith("(second)")
+    assert page.profile_box.currentData() == "second"
     tray.profile_actions["second"].trigger()
     qapp.processEvents()
     assert client.selected == ["second"]
@@ -195,10 +194,10 @@ def test_external_changes_rebuild_menu_and_update_active_label(
     qapp.processEvents()
     assert set(tray.profile_actions) == {"first", "second"}
     assert tray.profile_actions["first"].text() == "Renamed (first)"
-    assert page.profiles_box.itemText(page.profiles_box.findData("first")) == "Renamed (first)"
+    assert page.profile_box.itemText(page.profile_box.findData("first")) == "Renamed (first)"
     assert _checked(tray) == ["second"]
-    assert page.active_label.text().endswith("(second)")
-    assert page.profiles_box.findData("third") == -1
+    assert page.profile_box.currentData() == "second"
+    assert page.profile_box.findData("third") == -1
 
     tray._profile_requested("third")  # pyright: ignore[reportPrivateUsage]
     qapp.processEvents()
@@ -250,7 +249,7 @@ def test_offline_and_unreadable_configuration_disable_selection(
     assert not tray.profile_menu.isEnabled()
     assert not tray.scroll_menu.isEnabled()
     assert tray.software_header.text() == "Software controls"
-    assert not page.activate_button.isEnabled()
+    assert not page.profile_box.isEnabled()
     assert tray.device_mode.menu.isEnabled()
     tray.profile_actions["second"].trigger()
     qapp.processEvents()
@@ -262,7 +261,7 @@ def test_offline_and_unreadable_configuration_disable_selection(
     qapp.processEvents()
     assert not tray.profile_menu.isEnabled()
     assert not tray.scroll_menu.isEnabled()
-    assert not page.activate_button.isEnabled()
+    assert not page.profile_box.isEnabled()
     tray.profile_actions["second"].trigger()
     qapp.processEvents()
     assert not client.selected
@@ -299,12 +298,12 @@ def test_hidden_draft_confirmation_preserves_or_discards(
         assert widget.settings.dpi.rows[0].x_spin.value() == 2300
         assert client.selected == []
         assert _checked(tray) == ["first"]
-        assert page.active_label.text().endswith("(first)")
+        assert page.profile_box.currentData() == "first"
     else:
         assert not widget.settings.has_unsaved_changes()
         assert client.selected == ["second"]
         assert _checked(tray) == ["second"]
-        assert page.active_label.text().endswith("(second)")
+        assert page.profile_box.currentData() == "second"
 
 
 @pytest.mark.parametrize("fail", [False, True], ids=["success", "failure"])
@@ -330,8 +329,7 @@ async def test_pending_tray_switch_blocks_duplicates_and_reconciles(
         assert not widget.device.isEnabled()
         assert _checked(tray) == ["first"]
         tray.profile_actions["third"].trigger()
-        page.profiles_box.setCurrentIndex(page.profiles_box.findData("third"))
-        page.activate_button.click()
+        page.activate_requested.emit("third")
         assert len(jobs) == 1
         assert _checked(tray) == ["first"]
 
@@ -351,7 +349,7 @@ async def test_pending_tray_switch_blocks_duplicates_and_reconciles(
         active = "first" if fail else "second"
         assert parse_toml(client.document).active_profile == active
         assert _checked(tray) == [active]
-        assert page.active_label.text().endswith(f"({active})")
+        assert page.profile_box.currentData() == active
         assert tray.profile_menu.isEnabled()
         assert tray.scroll_menu.isEnabled()
         assert model.apply_status == ("Profile switch failed" if fail else "Profile switched")

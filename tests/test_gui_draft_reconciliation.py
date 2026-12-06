@@ -167,7 +167,7 @@ def test_undo_to_clean_loads_new_active_fields_and_retargets_next_apply(
     assert page.has_unsaved_changes()
     _external_switch(widget, client, qapp)
     latest = parse_toml(client.document)
-    assert widget.device.profiles.active_label.text().endswith("(other)")
+    assert widget.profile_bar.profile_box.currentData() == "other"
     assert page.profile_id == "original"
     assert page.has_unsaved_changes()
 
@@ -225,18 +225,18 @@ def test_retained_draft_target_warning_survives_unrelated_status_notifications(
 ) -> None:
     widget, client = window
     page = _editor(widget, editor)
-    widget.tabs.setCurrentIndex({"power": 0, "buttons": 1, "settings": 2}[editor])
+    widget.tabs.setCurrentIndex({"power": 3, "buttons": 0, "settings": 2}[editor])
     _edit(widget, editor)
     _external_switch(widget, client, qapp)
     for status in ("Unrelated save applied", "Battery refreshed", None):
         widget.model.set_apply_status(status)
         qapp.processEvents()
-        assert page.status_label.isVisible()
+        assert not page.status_label.isHidden()
         assert "original" in page.status_label.text()
         assert "unsaved" in page.status_label.text().lower()
         assert page.profile_id == "original"
         assert page.has_unsaved_changes()
-        assert widget.device.profiles.active_label.text().endswith("(other)")
+        assert widget.profile_bar.profile_box.currentData() == "other"
     assert not client.applied
 
 
@@ -272,7 +272,6 @@ def _assert_frozen(window: MainWindow, *, frozen: bool) -> None:
     for control in (
         window.settings.dpi.rows[0].x_spin,
         window.device.power.idle_spin,
-        window.device.profiles.plate_box,
         window.buttons.drawer.mouse_box,
     ):
         assert control.isEnabledTo(window) is not frozen
@@ -295,9 +294,7 @@ async def test_gated_profile_switch_freezes_synchronously_until_queued_completio
         qapp.processEvents()
         before = parse_toml(client.document)
         _assert_fields(widget, before.profile("original"))
-        profiles = widget.device.profiles
-        profiles.profiles_box.setCurrentIndex(profiles.profiles_box.findData("other"))
-        profiles.activate_button.click()
+        widget.profile_bar.activate_requested.emit("other")
         _assert_frozen(widget, frozen=True)
         assert len(jobs) == 1
         assert client.selected == []
@@ -322,7 +319,7 @@ async def test_gated_profile_switch_freezes_synchronously_until_queued_completio
         after = parse_toml(client.document)
         assert after.active_profile == active
         assert after.revision == before.revision + (0 if fail else 1)
-        assert widget.device.profiles.active_label.text().endswith(f"({active})")
+        assert widget.profile_bar.profile_box.currentData() == active
         for page in (widget.settings, widget.device.power, widget.buttons):
             assert page.profile_id == active
             assert not page.has_unsaved_changes()

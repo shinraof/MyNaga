@@ -131,6 +131,7 @@ async def test_device_action_state_updates_the_service_snapshot() -> None:
         "observed_mode": None,
         "mode_ready": False,
         "mode_error": "device action lost hardware access",
+        "profile_pinned": False,
         "observed": {},
     }
     await service.stop()

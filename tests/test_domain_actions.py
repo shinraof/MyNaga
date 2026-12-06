@@ -14,18 +14,18 @@ from naga_control.gui.actions_view import parse_action
 
 def test_key_action_rejects_an_out_of_vocabulary_token() -> None:
     with pytest.raises(ConfigValidationError) as error:
-        KeyAction("f13")
+        KeyAction("f25")
 
     assert error.value.field_path == "key"
-    assert "'f13'" in error.value.message
+    assert "'f25'" in error.value.message
 
 
 def test_key_combo_rejects_an_out_of_vocabulary_final_key() -> None:
     with pytest.raises(ConfigValidationError) as error:
-        KeyComboAction(("left_ctrl",), "f13")
+        KeyComboAction(("left_ctrl",), "f25")
 
     assert error.value.field_path == "key"
-    assert "'f13'" in error.value.message
+    assert "'f25'" in error.value.message
 
 
 def test_key_action_rejects_a_typo_token() -> None:
@@ -38,7 +38,7 @@ def test_key_action_rejects_a_typo_token() -> None:
 
 def test_every_vocabulary_token_constructs_and_covers_modifiers() -> None:
     assert MODIFIER_KEYS <= OUTPUT_KEY_TOKENS
-    assert len(OUTPUT_KEY_TOKENS) == 91
+    assert len(OUTPUT_KEY_TOKENS) == 125
     for token in OUTPUT_KEY_TOKENS:
         assert KeyAction(token).key == token
 
@@ -71,8 +71,8 @@ def test_syntax_errors_keep_their_messages_before_vocabulary_checks() -> None:
 
 def test_parse_action_rejects_out_of_vocabulary_tokens() -> None:
     with pytest.raises(ConfigValidationError):
-        parse_action("key", "f13")
+        parse_action("key", "f25")
     with pytest.raises(ConfigValidationError):
-        parse_action("key", "left_ctrl+f13")
+        parse_action("key", "left_ctrl+f25")
     with pytest.raises(ConfigValidationError):
-        parse_action("key_combo", "left_ctrl+f13")
+        parse_action("key_combo", "left_ctrl+f25")

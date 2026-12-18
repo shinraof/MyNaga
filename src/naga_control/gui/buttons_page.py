@@ -38,10 +38,7 @@ _ALL_CONTROLS: tuple[LogicalControlId, ...] = cast(
     "tuple[LogicalControlId, ...]",
     tuple(
         sorted(
-            COMMON_CONTROL_IDS
-            | PLATE_CONTROL_IDS[12]
-            | PLATE_CONTROL_IDS[6]
-            | PLATE_CONTROL_IDS[2]
+            COMMON_CONTROL_IDS | PLATE_CONTROL_IDS[12] | PLATE_CONTROL_IDS[6] | PLATE_CONTROL_IDS[2]
         )
     ),
 )
@@ -104,6 +101,7 @@ class ButtonsPage(QWidget):
         self._run = run
         self.profile_id = ""
         self._plate_layout = 12
+        self._observed_plate: int | None = None
         self._layer = "standard"
         self._loaded_document: str | None = None
         self._pending_document: str | None = None
@@ -126,6 +124,7 @@ class ButtonsPage(QWidget):
 
         # Bottom view thumbnail strip
         self._view_buttons: dict[str, QPushButton] = {}
+        self._view_tips: dict[str, str] = {}
         self._view_group = QButtonGroup(self)
         self._view_group.setExclusive(True)
         thumb_row = QHBoxLayout()
@@ -146,6 +145,7 @@ class ButtonsPage(QWidget):
             btn.clicked.connect(lambda _c=False, m=mode: self.set_view_mode(m))
             self._view_group.addButton(btn)
             self._view_buttons[mode] = btn
+            self._view_tips[mode] = tip
             thumb_row.addWidget(btn)
         thumb_row.addStretch()
         self._refresh_thumbnails()
@@ -262,12 +262,22 @@ class ButtonsPage(QWidget):
 
     def _refresh_thumbnails(self) -> None:
         active_mode = f"plate_{self._plate_layout}"
+        attached = self.model.snapshot.observed.attached_plate if self.model.snapshot else None
         for mode, btn in self._view_buttons.items():
-            pix = render_view_thumbnail(mode, active_plate=(mode == active_mode))
+            is_attached = attached is not None and mode == f"plate_{attached}"
+            pix = render_view_thumbnail(
+                mode, active_plate=(mode == active_mode), attached_plate=is_attached
+            )
             btn.setIcon(QIcon(pix))
             btn.setIconSize(QSize(50, 50))
+            base_tip = self._view_tips.get(mode, "")
+            btn.setToolTip(f"{base_tip} (Hardware attached)" if is_attached else base_tip)
 
     def _on_model_changed(self) -> None:
+        attached = self.model.snapshot.observed.attached_plate if self.model.snapshot else None
+        if attached != self._observed_plate:
+            self._observed_plate = attached
+            self._refresh_thumbnails()
         document = self.model.configuration_document
         if document is None:
             self.status_label.setText(self.model.apply_status or "")

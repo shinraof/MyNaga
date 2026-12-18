@@ -249,7 +249,9 @@ async def test_dispatcher_planner_and_consumer_wire_macro_execution() -> None:
         def forward(self, events: tuple[RawInputEvent, ...]) -> None:
             pass
 
-        def sync_state(self, key_codes: tuple[int, ...], abs_values: tuple[tuple[int, int], ...]) -> None:
+        def sync_state(
+            self, key_codes: tuple[int, ...], abs_values: tuple[tuple[int, int], ...]
+        ) -> None:
             pass
 
         def flush(self) -> None:

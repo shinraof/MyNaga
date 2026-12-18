@@ -12,6 +12,7 @@ from naga_control.service.frame_planner import FramePlanner
 from naga_control.service.macro_scheduler import MacroScheduler
 from naga_control.service.source_forwarding import ManagedSource, SourceForwarder
 from naga_control.service.system_actions import launch_detached
+from naga_control.service.text_typer import TextTyper
 from naga_control.service.turbo_scheduler import TurboScheduler
 
 
@@ -29,6 +30,7 @@ class SourceFrameConsumer:
         *,
         turbo_scheduler: TurboScheduler | None = None,
         macro_scheduler: MacroScheduler | None = None,
+        text_typer: TextTyper | None = None,
         launch_runner: Callable[[str], None] = launch_detached,
     ) -> None:
         self._planner = planner
@@ -37,6 +39,7 @@ class SourceFrameConsumer:
         self._device_actions = device_actions
         self._turbo = turbo_scheduler or TurboScheduler(keyboard, mouse)
         self._macros = macro_scheduler or MacroScheduler(keyboard, mouse)
+        self._text_typer = text_typer or TextTyper(keyboard)
         self._launch_runner = launch_runner
         self._forwarder = SourceForwarder(source, prepare_proxy, self._release_outputs)
         self._failed = False
@@ -55,11 +58,17 @@ class SourceFrameConsumer:
                 self._keyboard.emit(intent)
             for intent in plan.mouse_button_intents:
                 self._mouse.emit(intent)
+            emit_scroll = getattr(self._mouse, "emit_scroll", None)
+            if callable(emit_scroll):
+                for scroll_intent in plan.scroll_intents:
+                    emit_scroll(scroll_intent.direction, scroll_intent.ticks)
             self._forwarder.forward(plan)
             for turbo_intent in plan.turbo_intents:
                 self._turbo.handle(turbo_intent)
             for macro_intent in plan.macro_intents:
                 self._macros.handle(macro_intent)
+            for text_intent in plan.text_intents:
+                self._text_typer.handle(text_intent)
             for clutch_intent in plan.dpi_clutch_intents:
                 self._submit_hardware_intent(clutch_intent)
             for device_intent in plan.device_intents:
@@ -83,6 +92,7 @@ class SourceFrameConsumer:
         self._failed = True
         self._turbo.stop_all()
         self._macros.stop_all()
+        self._text_typer.stop_all()
         self._forwarder.stop()
 
     def _release_outputs(self) -> None:
@@ -90,6 +100,7 @@ class SourceFrameConsumer:
         for release in (
             self._turbo.stop_all,
             self._macros.stop_all,
+            self._text_typer.stop_all,
             self._planner.release_all,
             self._keyboard.release_all,
             self._mouse.release_all,

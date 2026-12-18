@@ -6,7 +6,10 @@ from dataclasses import dataclass
 from naga_control.adapters.evdev.frames import (
     EV_KEY,
     EV_MSC,
+    EV_REL,
     MSC_SCAN,
+    REL_WHEEL,
+    REL_WHEEL_HI_RES,
     LogicalControlEvent,
     ParsedFrame,
     RawInputEvent,
@@ -19,6 +22,8 @@ from naga_control.domain.intents import (
     LaunchIntent,
     MacroIntent,
     MouseButtonOutputIntent,
+    ScrollOutputIntent,
+    TextOutputIntent,
     TurboIntent,
 )
 from naga_control.service.action_dispatcher import ActionDispatcher
@@ -32,6 +37,8 @@ class ForwardingPlan:
     forwarded_events: tuple[RawInputEvent, ...]
     key_intents: tuple[KeyOutputIntent, ...] = ()
     mouse_button_intents: tuple[MouseButtonOutputIntent, ...] = ()
+    scroll_intents: tuple[ScrollOutputIntent, ...] = ()
+    text_intents: tuple[TextOutputIntent, ...] = ()
     device_intents: tuple[DeviceActionIntent, ...] = ()
     turbo_intents: tuple[TurboIntent, ...] = ()
     dpi_clutch_intents: tuple[DpiClutchIntent, ...] = ()
@@ -76,6 +83,7 @@ class FramePlanner:
                 suppressed.add(control.key_event_index)
                 if control.scan_event_index is not None:
                     suppressed.add(control.scan_event_index)
+                suppressed.update(control.extra_event_indices)
             if result.unsafe:
                 unsafe = True
                 break
@@ -96,7 +104,9 @@ class FramePlanner:
         *,
         unsafe: bool = False,
     ) -> ForwardingPlan:
-        keys, mouse_buttons, devices, turbos, clutches, launches, macros = _split_intents(intents)
+        keys, mouse_buttons, scrolls, texts, devices, turbos, clutches, launches, macros = (
+            _split_intents(intents)
+        )
         self._rotator.set_angle(self._dispatcher.sensor_rotation_angle)
         forwarded = self._rotator.rotate_frame(
             tuple(event for index, event in enumerate(frame.events) if index not in suppressed)
@@ -105,6 +115,8 @@ class FramePlanner:
             forwarded_events=forwarded,
             key_intents=keys,
             mouse_button_intents=mouse_buttons,
+            scroll_intents=scrolls,
+            text_intents=texts,
             device_intents=devices,
             turbo_intents=turbos,
             dpi_clutch_intents=clutches,
@@ -113,7 +125,7 @@ class FramePlanner:
             resync_required=frame.resync_required,
             active_key_codes=frame.active_key_codes,
             active_abs_values=frame.active_abs_values,
-            flush_outputs=bool(frame.events) or bool(keys) or bool(mouse_buttons),
+            flush_outputs=bool(frame.events) or bool(keys) or bool(mouse_buttons) or bool(scrolls),
             unsafe=unsafe,
         )
 
@@ -121,12 +133,30 @@ class FramePlanner:
 def _has_valid_provenance(frame: ParsedFrame) -> bool:
     seen_keys: set[int] = set()
     for control in frame.controls:
+        if control.control_id in {"scroll_up", "scroll_down"}:
+            if control.scan_event_index is not None or not _is_rel(
+                frame.events, control.key_event_index, REL_WHEEL
+            ):
+                return False
+            if not all(
+                _is_rel(frame.events, idx, REL_WHEEL_HI_RES) for idx in control.extra_event_indices
+            ):
+                return False
+            continue
         if control.key_event_index in seen_keys or not _is_key(frame.events, control):
             return False
         seen_keys.add(control.key_event_index)
         if control.scan_event_index is not None and not _is_scan(frame.events, control):
             return False
     return True
+
+
+def _is_rel(events: tuple[RawInputEvent, ...], index: int, code: int) -> bool:
+    return (
+        0 <= index < len(events)
+        and events[index].event_type == EV_REL
+        and events[index].code == code
+    )
 
 
 def _is_key(events: tuple[RawInputEvent, ...], control: LogicalControlEvent) -> bool:
@@ -151,6 +181,8 @@ def _split_intents(
 ) -> tuple[
     tuple[KeyOutputIntent, ...],
     tuple[MouseButtonOutputIntent, ...],
+    tuple[ScrollOutputIntent, ...],
+    tuple[TextOutputIntent, ...],
     tuple[DeviceActionIntent, ...],
     tuple[TurboIntent, ...],
     tuple[DpiClutchIntent, ...],
@@ -159,6 +191,8 @@ def _split_intents(
 ]:
     keys: list[KeyOutputIntent] = []
     mouse_buttons: list[MouseButtonOutputIntent] = []
+    scrolls: list[ScrollOutputIntent] = []
+    texts: list[TextOutputIntent] = []
     devices: list[DeviceActionIntent] = []
     turbos: list[TurboIntent] = []
     clutches: list[DpiClutchIntent] = []
@@ -169,6 +203,10 @@ def _split_intents(
             keys.append(intent)
         elif isinstance(intent, MouseButtonOutputIntent):
             mouse_buttons.append(intent)
+        elif isinstance(intent, ScrollOutputIntent):
+            scrolls.append(intent)
+        elif isinstance(intent, TextOutputIntent):
+            texts.append(intent)
         elif isinstance(intent, TurboIntent):
             turbos.append(intent)
         elif isinstance(intent, DpiClutchIntent):
@@ -182,6 +220,8 @@ def _split_intents(
     return (
         tuple(keys),
         tuple(mouse_buttons),
+        tuple(scrolls),
+        tuple(texts),
         tuple(devices),
         tuple(turbos),
         tuple(clutches),

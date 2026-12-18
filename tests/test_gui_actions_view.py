@@ -56,7 +56,7 @@ def test_controls_for_layout_lists_common_then_plate() -> None:
     controls = controls_for_layout(6)
 
     assert controls[0] == "dpi_down"
-    assert len(controls) == 11 + 6
+    assert len(controls) == 13 + 6
     assert "side_6_6" in controls
     assert "side_12_1" not in controls
 

@@ -109,6 +109,12 @@ class HardwareWorker:
     async def move_scroll_mode(self, direction: int) -> HardwareState:
         return await self._submit_current(lambda: self._backend.move_scroll_mode(direction))
 
+    async def set_all_leds_brightness(self, brightness: int) -> HardwareState:
+        setter = getattr(self._backend, "set_all_leds_brightness", None)
+        if callable(setter):
+            return await self._submit_current(lambda: cast(HardwareState, setter(brightness)))
+        return await self._submit_current(self._backend.refresh_state)
+
     async def apply_profile_settings(
         self, profile: Profile
     ) -> tuple[HardwareState, tuple[SettingsFailure, ...]]:

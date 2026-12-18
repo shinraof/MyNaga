@@ -2,8 +2,9 @@
 
 Naga Control is a native Linux control service and Qt application for the
 Razer Naga V3 Pro, limited to wired `1532:00E7` and HyperSpeed `1532:00E8`.
-It uses OpenRazer for hardware operations plus evdev and uinput for button
-remapping. It is not a generic Razer frontend.
+It uses direct `hidraw` Protocol 2.5 control (with OpenRazer fallback support)
+plus `evdev` and `uinput` for button remapping. It is not a generic Razer
+frontend.
 
 A personal project, built for my own Razer Naga V3 Pro on Linux. Bug
 reports, feedback, and contributions are welcome.
@@ -21,15 +22,24 @@ reports, feedback, and contributions are welcome.
 
 ## Features
 
-- Button remapping across the 12-, 6-, and 2-button side plates with manual
-  plate selection.
-- DPI stages (F13/F14 stage up/down), polling rate, scroll modes, and power
-  settings via OpenRazer.
-- Per-zone lighting for the thumb grid, logo, and scroll wheel, exposing only
-  supported effects.
-- Application (software) profiles with manual selection; mappings keep working
-  when the GUI is closed.
-- User systemd service with session D-Bus control and a PySide6 panel.
+- Button and scroll remapping across the 12-, 6-, and 2-button side plates,
+  vendor buttons (`dpi_up`, `dpi_down`, `top_front`, `top_rear`, `ring_finger`,
+  `profile_button`), and `scroll_up`/`scroll_down`.
+- Hardware magnetic side-plate hot-swap and startup detection with optional
+  per-profile `trigger_plate` and Hyprland per-app auto-profile switching
+  (plus Pin Profile).
+- Dual-layer Hypershift (on-mouse and D-Bus `SetHypershiftActive`), hold/toggle
+  Turbo, DPI clutch, Launch, printable-ASCII Text actions, Scroll actions, and
+  Switch Lighting device actions.
+- DPI stages (with optional X/Y linking), polling rate, scroll modes, power
+  settings, per-zone lighting, and host-side sensor rotation (`-44..+44` deg)
+  with an interactive drag calibrator.
+- Drift-compensated Macros with live `evdev` recording (including coalesced mouse
+  movement), manual step authoring and reordering, and standalone TOML
+  import/export.
+- Synapse 4-inspired 4-tab PySide6 panel (`Device`, `Buttons`, `Macros`,
+  `Settings`), desktop OSD notifications, and system tray battery indicator
+  backed by a user systemd/D-Bus service that keeps running when the GUI closes.
 
 ## Install
 
@@ -86,18 +96,19 @@ service after confirmation; that restart never touches OpenRazer. See
 ## Safety and limitations
 
 - Connect only one transport at a time: wired `1532:00E7` or HyperSpeed
-  `1532:00E8`. Attaching both causes an OpenRazer identity conflict.
-- Select the attached side plate manually under Device > Profiles. The 6- and
-  2-button plates are HyperSpeed-only signatures; wired 6/2 plates are
-  uncaptured and not enabled.
+  `1532:00E8`. Attaching both causes an OpenRazer/transport identity conflict.
+- Magnetic side-plate detection reads the attached 2-, 6-, or 12-button plate
+  automatically on startup and hot-swap; the 6- and 2-button plates are unlit by
+  design.
 - Natural sleep/wake acceptance on the exact pinned backend is still pending;
   see [hardware validation](docs/hardware-validation.md).
 - Profiles are software profiles, not onboard slots; onboard binding upload
   is not supported. Desired settings are applied to the hardware through
-  OpenRazer. Firmware/driver mode switching stays gated pending safety
+  `hidraw`/OpenRazer. Firmware/driver mode switching stays gated pending safety
   validation.
-- Driver mode `3:0` is required for mapped events. uinput access is a
-  security-sensitive permission. Design details: [architecture](docs/architecture.md).
+- Driver mode `3:0` is required for mapped events. `uinput` and `hidraw` access
+  are security-sensitive session permissions. Design details:
+  [architecture](docs/architecture.md).
 
 ## Documentation
 

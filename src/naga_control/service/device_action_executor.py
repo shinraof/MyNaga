@@ -41,6 +41,7 @@ class DeviceActionExecutor:
         on_failure: Callable[[DeviceActionIntent, Exception], None] | None = None,
         on_rejected: Callable[[DeviceActionIntent], None] | None = None,
         on_profile_cycle: Callable[[int], Awaitable[None]] | None = None,
+        on_lighting_action: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         if queue_size < 1:
             raise ValueError("queue_size must be at least one")
@@ -50,6 +51,7 @@ class DeviceActionExecutor:
         self._on_failure = on_failure
         self._on_rejected = on_rejected
         self._on_profile_cycle = on_profile_cycle
+        self._on_lighting_action = on_lighting_action
         self._task: asyncio.Task[None] | None = None
         self._stopping = False
 
@@ -64,9 +66,7 @@ class DeviceActionExecutor:
 
     def submit_hardware(self, intent: HardwareActionIntent) -> bool:
         if self._task is None or self._stopping or self._queue.full():
-            logger.warning(
-                "device action rejected (%s): %s", intent, self._rejection_reason()
-            )
+            logger.warning("device action rejected (%s): %s", intent, self._rejection_reason())
             if self._on_rejected is not None and isinstance(intent, DeviceActionIntent):
                 self._on_rejected(intent)
             return False
@@ -93,7 +93,9 @@ class DeviceActionExecutor:
         while (intent := await self._queue.get()) is not None:
             try:
                 logger.debug("executing device action %s", intent)
-                state = await _execute(self._worker, intent, self._on_profile_cycle)
+                state = await _execute(
+                    self._worker, intent, self._on_profile_cycle, self._on_lighting_action
+                )
             except Exception as exc:
                 logger.exception("device action %s failed", intent)
                 if self._on_failure is not None and isinstance(intent, DeviceActionIntent):
@@ -110,6 +112,7 @@ async def _execute(
     worker: ActionHardwareWorker,
     intent: HardwareActionIntent,
     on_profile_cycle: Callable[[int], Awaitable[None]] | None,
+    on_lighting_action: Callable[[str], Awaitable[None]] | None = None,
 ) -> HardwareState | None:
     if isinstance(intent, DpiClutchIntent):
         ext = cast(_ExtendedActionHardwareWorker, worker)
@@ -140,4 +143,8 @@ async def _execute(
         case "profile_previous":
             if on_profile_cycle is not None:
                 await on_profile_cycle(-1)
+            return None
+        case "lighting_toggle" | "lighting_brightness_up" | "lighting_brightness_down":
+            if on_lighting_action is not None:
+                await on_lighting_action(intent.action)
             return None

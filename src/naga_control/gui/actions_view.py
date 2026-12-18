@@ -6,6 +6,7 @@ from naga_control.domain.actions import (
     DEVICE_ACTIONS,
     MODIFIER_KEYS,
     MOUSE_BUTTONS,
+    SCROLL_DIRECTIONS,
     Action,
     DeviceAction,
     DeviceActionToken,
@@ -19,6 +20,10 @@ from naga_control.domain.actions import (
     MacroAction,
     MacroPlayMode,
     MouseButtonAction,
+    ScrollAction,
+    ScrollDirection,
+    TextAction,
+    TextTrailingKey,
 )
 from naga_control.domain.errors import ConfigValidationError
 from naga_control.domain.profiles import Binding, Bindings, LogicalControlId
@@ -44,6 +49,8 @@ _CONTROL_LABELS: dict[str, str] = {
     "right_click": "Right click",
     "middle_click": "Middle click",
     "profile_button": "Profile button",
+    "scroll_up": "Scroll up",
+    "scroll_down": "Scroll down",
     "side_2_front": "Side front",
     "side_2_rear": "Side rear",
 }
@@ -70,6 +77,10 @@ def action_kind(action: Action) -> str:
         return "key_combo"
     if isinstance(action, MouseButtonAction):
         return "mouse_button"
+    if isinstance(action, ScrollAction):
+        return "scroll"
+    if isinstance(action, TextAction):
+        return "text"
     if isinstance(action, DpiClutchAction):
         return "dpi_clutch"
     if isinstance(action, LaunchAction):
@@ -90,6 +101,13 @@ def format_action_detail(action: Action) -> str:
         return "+".join([*action.modifiers, action.key])
     if isinstance(action, MouseButtonAction):
         return action.button
+    if isinstance(action, ScrollAction):
+        if action.ticks == 1:
+            return f"scroll {action.direction}"
+        return f"scroll {action.direction} x{action.ticks}"
+    if isinstance(action, TextAction):
+        suffix = f" +{action.trailing_key}" if action.trailing_key != "none" else ""
+        return f'"{action.text}"{suffix}'
     if isinstance(action, DpiClutchAction):
         return f"{action.dpi_x}x{action.dpi_y}"
     if isinstance(action, LaunchAction):
@@ -174,6 +192,19 @@ def parse_action(kind: str, detail: str) -> Action:
             play_mode=cast(MacroPlayMode, play_mode),
             repeat_count=repeat_count,
         )
+    if kind == "scroll":
+        parts = text.split()
+        direction = parts[0] if parts else ""
+        if direction not in SCROLL_DIRECTIONS:
+            raise ConfigValidationError("scroll", "must be up, down, left, or right")
+        ticks = 1
+        if len(parts) == 2 and parts[1].lstrip("x").isdigit():
+            ticks = int(parts[1].lstrip("x"))
+        elif len(parts) > 1:
+            raise ConfigValidationError("scroll", "must be '<direction> [ticks]'")
+        return ScrollAction(direction=cast(ScrollDirection, direction), ticks=ticks)
+    if kind == "text":
+        return TextAction(text=detail, trailing_key=cast(TextTrailingKey, "none"))
     raise ConfigValidationError("action", f"unsupported action kind {kind!r}")
 
 

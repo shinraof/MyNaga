@@ -20,8 +20,12 @@ from naga_control.service.configuration_authority import ConfigurationAuthority
 
 def _two_profile_config() -> Configuration:
     base = default_configuration()
-    p12 = replace(base.profile(base.active_profile), display_name="MMO", plate_layout=12, trigger_plate=12)
-    p2 = replace(base.profile(base.active_profile), display_name="FPS", plate_layout=2, trigger_plate=2)
+    p12 = replace(
+        base.profile(base.active_profile), display_name="MMO", plate_layout=12, trigger_plate=12
+    )
+    p2 = replace(
+        base.profile(base.active_profile), display_name="FPS", plate_layout=2, trigger_plate=2
+    )
     return replace(
         base,
         default_profile="mmo",

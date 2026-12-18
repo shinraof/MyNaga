@@ -160,12 +160,22 @@ class SynapseProfileBar(QWidget):
         self._updating = True
         try:
             self.profile_box.blockSignals(True)
-            self.profile_box.clear()
-            for identifier, profile in configuration.profiles:
-                self.profile_box.addItem(
-                    software_profile_label(profile.display_name, identifier), identifier
-                )
-            self.profile_box.setCurrentIndex(self.profile_box.findData(configuration.active_profile))
+            existing_ids = [self.profile_box.itemData(i) for i in range(self.profile_box.count())]
+            new_ids = [identifier for identifier, _ in configuration.profiles]
+            if existing_ids == new_ids:
+                for idx, (identifier, profile) in enumerate(configuration.profiles):
+                    self.profile_box.setItemText(
+                        idx, software_profile_label(profile.display_name, identifier)
+                    )
+            else:
+                self.profile_box.clear()
+                for identifier, profile in configuration.profiles:
+                    self.profile_box.addItem(
+                        software_profile_label(profile.display_name, identifier), identifier
+                    )
+            self.profile_box.setCurrentIndex(
+                self.profile_box.findData(configuration.active_profile)
+            )
         finally:
             self.profile_box.blockSignals(False)
             self._updating = False
@@ -264,9 +274,7 @@ class SynapseProfileBar(QWidget):
             plate = dlg.selected_plate()
             trigger = dlg.selected_trigger_plate()
             rules = dlg.selected_rules()
-            self._apply_edit(
-                doc, lambda d: set_profile_auto_switch(d, pid, plate, trigger, rules)
-            )
+            self._apply_edit(doc, lambda d: set_profile_auto_switch(d, pid, plate, trigger, rules))
 
     def _export_profile(self) -> None:
         if self._configuration is None or (doc := self._document_or_complain()) is None:
@@ -282,9 +290,7 @@ class SynapseProfileBar(QWidget):
     def _import_profile(self) -> None:
         if (doc := self._document_or_complain()) is None:
             return
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Import Profile", "", "TOML Profiles (*.toml)"
-        )
+        path, _ = QFileDialog.getOpenFileName(self, "Import Profile", "", "TOML Profiles (*.toml)")
         if not path:
             return
         try:

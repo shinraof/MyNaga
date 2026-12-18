@@ -1,8 +1,10 @@
 """Compact DPI stage editor, also used as a managed Settings section."""
 
 from dataclasses import dataclass
+from functools import partial
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -29,6 +31,7 @@ MAX_STAGES = 5
 class StageRow:
     root: QWidget
     x_spin: QSpinBox
+    y_label: QLabel
     y_spin: QSpinBox
 
 
@@ -47,9 +50,12 @@ class DpiPage(ProfileSettingsPage):
         self.active_box = QComboBox()
         self.active_box.setMaximumWidth(110)
         self.active_box.currentIndexChanged.connect(self._update_dirty)
+        self.link_xy_check = QCheckBox("Link X and Y DPI")
+        self.link_xy_check.toggled.connect(self._on_link_xy_toggled)
         self.add_button = QPushButton("Add stage")
         self.add_button.setMaximumWidth(110)
         self.form.addRow("Active stage", self.active_box)
+        self.form.addRow("", self.link_xy_check)
         self.form.addRow(self.stage_area)
         self.form.addRow(self.add_button)
         self.add_button.clicked.connect(self.add_stage)
@@ -58,6 +64,13 @@ class DpiPage(ProfileSettingsPage):
     def _load(self, profile: Profile) -> None:
         self._loaded_stages = [(stage.x, stage.y) for stage in profile.dpi.stages]
         self._loaded_active = profile.dpi.active_stage
+        if (
+            any(stage.x != stage.y for stage in profile.dpi.stages)
+            and self.link_xy_check.isChecked()
+        ):
+            self.link_xy_check.blockSignals(True)
+            self.link_xy_check.setChecked(False)
+            self.link_xy_check.blockSignals(False)
         self._rebuild(self._loaded_stages, self._loaded_active)
 
     def _rebuild(self, stages: list[tuple[int, int]], active_stage: int) -> None:
@@ -81,6 +94,7 @@ class DpiPage(ProfileSettingsPage):
 
     def _build_row(self, index: int, x: int, y: int) -> StageRow:
         x_spin = _dpi_spin(x)
+        y_label = QLabel("Y")
         y_spin = _dpi_spin(y)
         remove = QPushButton("Remove")
         remove.setEnabled(index > 0)
@@ -91,18 +105,38 @@ class DpiPage(ProfileSettingsPage):
         row.addWidget(label)
         row.addWidget(QLabel("X"))
         row.addWidget(x_spin)
-        row.addWidget(QLabel("Y"))
+        row.addWidget(y_label)
         row.addWidget(y_spin)
         row.addWidget(remove)
         row.addStretch()
         root = QWidget()
         root.setLayout(row)
         self.stage_area.addWidget(root)
-        stage_row = StageRow(root=root, x_spin=x_spin, y_spin=y_spin)
+        if self.link_xy_check.isChecked():
+            y_label.hide()
+            y_spin.hide()
+        stage_row = StageRow(root=root, x_spin=x_spin, y_label=y_label, y_spin=y_spin)
         remove.clicked.connect(lambda: self.remove_stage(self.rows.index(stage_row)))
-        x_spin.valueChanged.connect(self._update_dirty)
+        x_spin.valueChanged.connect(partial(self._on_x_changed, stage_row))
         y_spin.valueChanged.connect(self._update_dirty)
         return stage_row
+
+    def _on_x_changed(self, row: StageRow, value: int) -> None:
+        if self.link_xy_check.isChecked():
+            row.y_spin.blockSignals(True)
+            row.y_spin.setValue(value)
+            row.y_spin.blockSignals(False)
+        self._update_dirty()
+
+    def _on_link_xy_toggled(self, checked: bool) -> None:
+        for row in self.rows:
+            row.y_label.setVisible(not checked)
+            row.y_spin.setVisible(not checked)
+            if checked:
+                row.y_spin.blockSignals(True)
+                row.y_spin.setValue(row.x_spin.value())
+                row.y_spin.blockSignals(False)
+        self._update_dirty()
 
     def add_stage(self) -> None:
         if len(self.rows) >= MAX_STAGES:

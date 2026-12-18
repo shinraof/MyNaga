@@ -17,6 +17,9 @@ type DeviceActionToken = Literal[
     "scroll_free_spin",
     "profile_next",
     "profile_previous",
+    "lighting_toggle",
+    "lighting_brightness_up",
+    "lighting_brightness_down",
 ]
 
 DEVICE_ACTIONS = frozenset(
@@ -31,6 +34,9 @@ DEVICE_ACTIONS = frozenset(
         "scroll_free_spin",
         "profile_next",
         "profile_previous",
+        "lighting_toggle",
+        "lighting_brightness_up",
+        "lighting_brightness_down",
     }
 )
 MOUSE_BUTTONS = frozenset({"left", "right", "middle", "back", "forward"})
@@ -192,6 +198,10 @@ class LaunchAction:
 
 
 type HypershiftMode = Literal["hold", "toggle"]
+type ScrollDirection = Literal["up", "down", "left", "right"]
+SCROLL_DIRECTIONS = frozenset({"up", "down", "left", "right"})
+type TextTrailingKey = Literal["none", "enter", "tab"]
+TEXT_TRAILING_KEYS = frozenset({"none", "enter", "tab"})
 type TurboMode = Literal["hold", "toggle"]
 TURBO_MODES = frozenset({"hold", "toggle"})
 type MacroPlayMode = Literal["once", "repeat_n", "while_held", "toggle"]
@@ -235,11 +245,51 @@ class MacroAction:
             raise ConfigValidationError("repeat_count", "must be an integer from 1 through 1000")
 
 
+@dataclass(frozen=True, slots=True)
+class ScrollAction:
+    """Emit a vertical or horizontal scroll wheel tick (optionally with Turbo repeat)."""
+
+    direction: ScrollDirection
+    ticks: int = 1
+    turbo_hz: int | None = None
+    turbo_mode: TurboMode = "hold"
+    kind: Literal["scroll"] = field(default="scroll", init=False)
+
+    def __post_init__(self) -> None:
+        if self.direction not in SCROLL_DIRECTIONS:
+            raise ConfigValidationError("direction", "must be up, down, left, or right")
+        if type(self.ticks) is not int or not 1 <= self.ticks <= 20:
+            raise ConfigValidationError("ticks", "must be an integer from 1 through 20")
+        _validate_turbo_hz(self.turbo_hz)
+        _validate_turbo_mode(self.turbo_mode)
+
+
+@dataclass(frozen=True, slots=True)
+class TextAction:
+    """Type a printable ASCII string with an optional trailing Enter or Tab."""
+
+    text: str
+    trailing_key: TextTrailingKey = "none"
+    kind: Literal["text"] = field(default="text", init=False)
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.text) is not str
+            or not 1 <= len(self.text) <= 500
+            or not all(32 <= ord(ch) <= 126 for ch in self.text)
+        ):
+            raise ConfigValidationError("text", "must contain 1..500 printable ASCII characters")
+        if self.trailing_key not in TEXT_TRAILING_KEYS:
+            raise ConfigValidationError("trailing_key", "must be none, enter, or tab")
+
+
 type Action = (
     DisabledAction
     | KeyAction
     | KeyComboAction
     | MouseButtonAction
+    | ScrollAction
+    | TextAction
     | DeviceAction
     | DpiClutchAction
     | LaunchAction

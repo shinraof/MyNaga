@@ -60,7 +60,9 @@ def test_synapse_canvas_renders_and_clicks_controls_across_views(qapp: QApplicat
     qapp.processEvents()
     # Center of top mouse wheel/buttons
     click_pt = QPointF(page.canvas.width() * 0.5, page.canvas.height() * 0.35).toPoint()
-    QTest.mouseClick(page.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, click_pt)
+    QTest.mouseClick(
+        page.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, click_pt
+    )
     qapp.processEvents()
 
 

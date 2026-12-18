@@ -110,6 +110,12 @@ class NagaControlClient:
             return False
         return bool(await cast(Callable[[bool], Awaitable[bool]], call)(pinned))
 
+    async def set_hypershift_active(self, active: bool) -> bool:
+        call = getattr(self._calls, "call_set_hypershift_active", None)
+        if not callable(call):
+            return False
+        return bool(await cast(Callable[[bool], Awaitable[bool]], call)(active))
+
 
 def _translated(exc: DBusError) -> Exception:
     name = str(getattr(exc, "type", "") or getattr(exc, "name", "") or "")

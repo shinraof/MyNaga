@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import cast
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -12,19 +12,13 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QPushButton,
     QSizePolicy,
-    QSpinBox,
     QStackedWidget,
     QVBoxLayout,
-    QWidget,
 )
 
 from naga_control.domain.actions import (
-    DEVICE_ACTIONS,
-    MACRO_PLAY_MODES,
-    MOUSE_BUTTONS,
     Action,
     DeviceAction,
     DeviceActionToken,
@@ -38,17 +32,23 @@ from naga_control.domain.actions import (
     MacroAction,
     MacroPlayMode,
     MouseButtonAction,
+    ScrollAction,
+    ScrollDirection,
+    TextAction,
+    TextTrailingKey,
     TurboMode,
 )
 from naga_control.domain.errors import ConfigValidationError
 from naga_control.gui.actions_view import control_display_name, format_action_detail, parse_action
-from naga_control.gui.key_recorder import KeyRecorder
+from naga_control.gui.synapse_drawer_pages import build_drawer_pages, lbl, make_combo, make_spin
 
 _CATEGORIES: tuple[tuple[str, str], ...] = (
     ("passthrough", "Default (Passthrough)"),
     ("disabled", "Disable"),
     ("keyboard", "Keyboard Function"),
     ("mouse_button", "Mouse Function"),
+    ("scroll", "Scroll Wheel"),
+    ("text", "Text Function"),
     ("device", "Device Function"),
     ("hypershift", "Hypershift"),
     ("macro", "Macro"),
@@ -105,8 +105,8 @@ class SynapseBindingDrawer(QFrame):
         turbo_form.setContentsMargins(0, 6, 0, 0)
         self.turbo_enabled = QCheckBox("Enable Turbo Repeat")
         self.turbo_enabled.toggled.connect(self._emit_edit)
-        self.turbo_hz = self._spin(1, 50, 15)
-        self.turbo_mode = self._combo(("hold", "toggle"))
+        self.turbo_hz = make_spin(1, 50, 15, self._emit_edit)
+        self.turbo_mode = make_combo(("hold", "toggle"), self._emit_edit)
         turbo_form.addRow(self.turbo_enabled)
         turbo_form.addRow("Rate (Hz)", self.turbo_hz)
         turbo_form.addRow("Turbo Mode", self.turbo_mode)
@@ -128,7 +128,7 @@ class SynapseBindingDrawer(QFrame):
         root.setContentsMargins(14, 14, 14, 14)
         root.setSpacing(10)
         root.addLayout(header)
-        root.addWidget(_lbl("Action Category"))
+        root.addWidget(lbl("Action Category"))
         root.addWidget(self.category_box)
         root.addWidget(self.stack)
         root.addWidget(self.turbo_group)
@@ -138,91 +138,35 @@ class SynapseBindingDrawer(QFrame):
         self.hide()
 
     def _build_pages(self) -> None:
-        self._page_index: dict[str, int] = {}
-
-        # 0: empty (passthrough / disabled)
-        empty = QLabel("No extra parameters required.")
-        empty.setStyleSheet("color: #7E8794; font-size: 12px;")
-        empty.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self._page_index["passthrough"] = self.stack.addWidget(empty)
-        self._page_index["disabled"] = self._page_index["passthrough"]
-
-        # 1: keyboard
-        kb_page = QWidget()
-        kb_layout = QVBoxLayout(kb_page)
-        kb_layout.setContentsMargins(0, 0, 0, 0)
-        kb_layout.setSpacing(6)
-        kb_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        kb_row = QHBoxLayout()
-        self.key_edit = QLineEdit()
-        self.key_edit.setPlaceholderText("e.g. a, f5, left_ctrl+c")
-        self.key_edit.textEdited.connect(self._emit_edit)
-        self.key_recorder = KeyRecorder()
-        self.key_recorder.recorded.connect(self._on_recorded)
-        kb_row.addWidget(self.key_edit, 1)
-        kb_row.addWidget(self.key_recorder)
-        kb_layout.addWidget(_lbl("Key or Shortcut"))
-        kb_layout.addLayout(kb_row)
-        self._page_index["keyboard"] = self.stack.addWidget(kb_page)
-
-        self.mouse_box = self._combo(sorted(MOUSE_BUTTONS))
-        self.device_box = self._combo(sorted(DEVICE_ACTIONS))
-        self.hypershift_mode = self._combo(("hold", "toggle"))
-        for cat, lbl_text, field in (
-            ("mouse_button", "Mouse Button", self.mouse_box),
-            ("device", "Device Function", self.device_box),
-            ("hypershift", "Hypershift Mode", self.hypershift_mode),
-        ):
-            self._page_index[cat] = self.stack.addWidget(_make_field_page(lbl_text, field))
-        # 5: macro
-        mac_page = QWidget()
-        mac_form = QFormLayout(mac_page)
-        mac_form.setContentsMargins(0, 0, 0, 0)
-        self.macro_box = self._combo(())
-        self.macro_play_mode = self._combo(sorted(MACRO_PLAY_MODES))
-        self.macro_repeat = self._spin(1, 1000, 1)
-        mac_form.addRow("Macro", self.macro_box)
-        mac_form.addRow("Play Mode", self.macro_play_mode)
-        mac_form.addRow("Repeat Count", self.macro_repeat)
-        self._page_index["macro"] = self.stack.addWidget(mac_page)
-        # 6: dpi clutch
-        c_page = QWidget()
-        c_form = QFormLayout(c_page)
-        c_form.setContentsMargins(0, 0, 0, 0)
-        self.clutch_x = self._spin(100, 50000, 400, 50)
-        self.clutch_y = self._spin(100, 50000, 400, 50)
-        c_form.addRow("Clutch DPI X", self.clutch_x)
-        c_form.addRow("Clutch DPI Y", self.clutch_y)
-        self._page_index["dpi_clutch"] = self.stack.addWidget(c_page)
-        # 7: launch
-        self.launch_edit = QLineEdit()
-        self.launch_edit.setPlaceholderText("Command or https:// URL")
-        self.launch_edit.textEdited.connect(self._emit_edit)
-        self._page_index["launch"] = self.stack.addWidget(
-            _make_field_page("Command or URL", self.launch_edit)
+        pages = build_drawer_pages(
+            self.stack, on_edit=self._emit_edit, on_recorded=self._on_recorded
         )
+        self._page_index = pages.page_index
+        self.key_edit = pages.key_edit
+        self.key_recorder = pages.key_recorder
+        self.mouse_box = pages.mouse_box
+        self.scroll_dir_box = pages.scroll_dir_box
+        self.scroll_ticks_spin = pages.scroll_ticks_spin
+        self.text_edit = pages.text_edit
+        self.text_trailing_box = pages.text_trailing_box
+        self.device_box = pages.device_box
+        self.hypershift_mode = pages.hypershift_mode
+        self.macro_box = pages.macro_box
+        self.macro_play_mode = pages.macro_play_mode
+        self.macro_repeat = pages.macro_repeat
+        self.clutch_x = pages.clutch_x
+        self.clutch_y = pages.clutch_y
+        self.launch_edit = pages.launch_edit
         self._update_stack_size()
-
-    def _combo(self, items: list[str] | tuple[str, ...]) -> QComboBox:
-        box = QComboBox()
-        box.addItems(list(items))
-        box.currentTextChanged.connect(self._emit_edit)
-        return box
-
-    def _spin(self, lo: int, hi: int, val: int, step: int = 1) -> QSpinBox:
-        spin = QSpinBox()
-        spin.setRange(lo, hi)
-        spin.setSingleStep(step)
-        spin.setValue(val)
-        spin.valueChanged.connect(self._emit_edit)
-        return spin
 
     def _update_stack_size(self) -> None:
         current = self.stack.currentIndex()
         for idx in range(self.stack.count()):
             page = self.stack.widget(idx)
             if page is not None:
-                policy = QSizePolicy.Policy.Maximum if idx == current else QSizePolicy.Policy.Ignored
+                policy = (
+                    QSizePolicy.Policy.Maximum if idx == current else QSizePolicy.Policy.Ignored
+                )
                 page.setSizePolicy(QSizePolicy.Policy.Preferred, policy)
         self.stack.updateGeometry()
 
@@ -268,7 +212,7 @@ class SynapseBindingDrawer(QFrame):
             self.category_box.setCurrentIndex(max(0, idx))
             self.stack.setCurrentIndex(self._page_index[cat])
             self._update_stack_size()
-            self.turbo_group.setVisible(cat in {"keyboard", "mouse_button"})
+            self.turbo_group.setVisible(cat in {"keyboard", "mouse_button", "scroll"})
             if isinstance(action, (KeyAction, KeyComboAction)):
                 self.key_edit.setText(format_action_detail(action))
                 self.turbo_enabled.setChecked(action.turbo_hz is not None)
@@ -279,6 +223,15 @@ class SynapseBindingDrawer(QFrame):
                 self.turbo_enabled.setChecked(action.turbo_hz is not None)
                 self.turbo_hz.setValue(action.turbo_hz or 15)
                 self.turbo_mode.setCurrentText(action.turbo_mode)
+            elif isinstance(action, ScrollAction):
+                self.scroll_dir_box.setCurrentText(action.direction)
+                self.scroll_ticks_spin.setValue(action.ticks)
+                self.turbo_enabled.setChecked(action.turbo_hz is not None)
+                self.turbo_hz.setValue(action.turbo_hz or 15)
+                self.turbo_mode.setCurrentText(action.turbo_mode)
+            elif isinstance(action, TextAction):
+                self.text_edit.setText(action.text)
+                self.text_trailing_box.setCurrentText(action.trailing_key)
             elif isinstance(action, DeviceAction):
                 self.device_box.setCurrentText(action.action)
             elif isinstance(action, HypershiftAction):
@@ -301,7 +254,7 @@ class SynapseBindingDrawer(QFrame):
         cat = str(self.category_box.currentData())
         self.stack.setCurrentIndex(self._page_index[cat])
         self._update_stack_size()
-        self.turbo_group.setVisible(cat in {"keyboard", "mouse_button"})
+        self.turbo_group.setVisible(cat in {"keyboard", "mouse_button", "scroll"})
         if not self._syncing:
             self._emit_edit()
 
@@ -336,6 +289,18 @@ class SynapseBindingDrawer(QFrame):
             return KeyAction(parsed.key, turbo_hz=hz, turbo_mode=t_mode)
         if cat == "mouse_button":
             return MouseButtonAction(self.mouse_box.currentText(), turbo_hz=hz, turbo_mode=t_mode)
+        if cat == "scroll":
+            return ScrollAction(
+                cast(ScrollDirection, self.scroll_dir_box.currentText()),
+                ticks=self.scroll_ticks_spin.value(),
+                turbo_hz=hz,
+                turbo_mode=t_mode,
+            )
+        if cat == "text":
+            return TextAction(
+                self.text_edit.text(),
+                trailing_key=cast(TextTrailingKey, self.text_trailing_box.currentText()),
+            )
         if cat == "device":
             return DeviceAction(cast(DeviceActionToken, self.device_box.currentText()))
         if cat == "hypershift":
@@ -364,6 +329,8 @@ _ACTION_TYPE_MAP: tuple[tuple[type[Action], str], ...] = (
     (KeyAction, "keyboard"),
     (KeyComboAction, "keyboard"),
     (MouseButtonAction, "mouse_button"),
+    (ScrollAction, "scroll"),
+    (TextAction, "text"),
     (DeviceAction, "device"),
     (HypershiftAction, "hypershift"),
     (MacroAction, "macro"),
@@ -378,20 +345,3 @@ def _category_for(action: Action | None) -> str:
         if isinstance(action, cls):
             return cat
     return "launch"
-
-
-def _make_field_page(label: str, widget: QWidget) -> QWidget:
-    page = QWidget()
-    layout = QVBoxLayout(page)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(6)
-    layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-    layout.addWidget(_lbl(label))
-    layout.addWidget(widget)
-    return page
-
-
-def _lbl(text: str) -> QLabel:
-    lbl = QLabel(text)
-    lbl.setStyleSheet("color: #9AA2AE; font-size: 11px; font-weight: 600;")
-    return lbl

@@ -22,8 +22,23 @@ from naga_control.gui.actions_view import control_display_name, format_action_de
 from naga_control.gui.synapse_mouse_art import paint_side_mouse, paint_top_mouse
 from naga_control.gui.synapse_theme import HYPERSHIFT_CYAN, RAZER_GREEN, make_dot_grid_brush
 
-_TOP_LEFT_ORDER = ("left_click", "middle_click", "dpi_up", "dpi_down", "wheel_tilt_left")
-_TOP_RIGHT_ORDER = ("right_click", "wheel_tilt_right", "top_front", "top_rear", "ring_finger", "profile_button")
+_TOP_LEFT_ORDER = (
+    "scroll_up",
+    "left_click",
+    "middle_click",
+    "scroll_down",
+    "dpi_up",
+    "dpi_down",
+    "wheel_tilt_left",
+)
+_TOP_RIGHT_ORDER = (
+    "right_click",
+    "wheel_tilt_right",
+    "top_front",
+    "top_rear",
+    "ring_finger",
+    "profile_button",
+)
 
 _PASSTHROUGH_COLOR = QColor("#B4BCC8")
 _DISABLED_COLOR = QColor("#FF4D4D")
@@ -35,10 +50,14 @@ _FRIENDLY_DEFAULTS = {
     "left_click": "Left Click",
     "right_click": "Right Click",
     "middle_click": "Middle Click",
+    "scroll_up": "Scroll Up",
+    "scroll_down": "Scroll Down",
 }
 
 
-def format_synapse_binding(control_id: str, action: Action | None, accent: QColor) -> tuple[str, QColor]:
+def format_synapse_binding(
+    control_id: str, action: Action | None, accent: QColor
+) -> tuple[str, QColor]:
     if action is None:
         return _FRIENDLY_DEFAULTS.get(control_id, "Default"), _PASSTHROUGH_COLOR
     if isinstance(action, DisabledAction):
@@ -212,7 +231,9 @@ class SynapseMouseCanvas(QWidget):
         painter.setPen(QColor("#8E97A4"))
         align = Qt.AlignmentFlag.AlignRight if is_left else Qt.AlignmentFlag.AlignLeft
         name_rect = QRectF(rect.left() + 8, rect.top() + 2, rect.width() - 16, 15)
-        painter.drawText(name_rect, align | Qt.AlignmentFlag.AlignVCenter, control_display_name(cid))
+        painter.drawText(
+            name_rect, align | Qt.AlignmentFlag.AlignVCenter, control_display_name(cid)
+        )
 
         bind_text, bind_color = format_synapse_binding(cid, self._actions.get(cid), accent)
         bind_font = QFont()
@@ -299,7 +320,9 @@ class SynapseMouseCanvas(QWidget):
             t_rect = QRectF(rect.left() + 6, rect.top(), bx - rect.left() - 16, rect.height())
             align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         else:
-            t_rect = QRectF(bx + badge_d + 10, rect.top(), rect.right() - (bx + badge_d + 16), rect.height())
+            t_rect = QRectF(
+                bx + badge_d + 10, rect.top(), rect.right() - (bx + badge_d + 16), rect.height()
+            )
             align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         painter.drawText(t_rect, align, bind_text)
 

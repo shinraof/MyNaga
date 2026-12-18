@@ -67,7 +67,9 @@ class _DualTransportBackend:
     def move_scroll_mode(self, direction: int) -> HardwareState:
         return self.refresh_state()
 
-    def apply_profile_settings(self, profile: Profile) -> tuple[HardwareState, tuple[SettingsFailure, ...]]:
+    def apply_profile_settings(
+        self, profile: Profile
+    ) -> tuple[HardwareState, tuple[SettingsFailure, ...]]:
         self.apply_calls += 1
         return self.refresh_state(), ()
 

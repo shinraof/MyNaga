@@ -1,7 +1,7 @@
 """Resolve profile bindings into ordered intents without performing I/O."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from naga_control.domain.actions import (
     MODIFIER_KEYS,
@@ -14,6 +14,8 @@ from naga_control.domain.actions import (
     KeyComboAction,
     LaunchAction,
     MacroAction,
+    ScrollAction,
+    TextAction,
 )
 from naga_control.domain.intents import (
     ActionIntent,
@@ -23,9 +25,32 @@ from naga_control.domain.intents import (
     LaunchIntent,
     MacroIntent,
     MouseButtonOutputIntent,
+    ScrollOutputIntent,
+    TextOutputIntent,
     TurboIntent,
 )
 from naga_control.domain.profiles import LogicalControlId, Profile
+
+
+def _empty_controls() -> set[LogicalControlId]:
+    return set()
+
+
+@dataclass(slots=True)
+class HypershiftState:
+    """Shared Hypershift state across all mouse interfaces and external D-Bus triggers."""
+
+    held_controls: set[LogicalControlId] = field(default_factory=_empty_controls)
+    toggled: bool = False
+    external_active: bool = False
+
+    @property
+    def active(self) -> bool:
+        return bool(self.held_controls) or self.toggled or self.external_active
+
+    def clear_local(self) -> None:
+        self.held_controls.clear()
+        self.toggled = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,17 +63,21 @@ class DispatchResult:
 class ActionDispatcher:
     """Retain the action selected on press until its matching release."""
 
-    def __init__(self, profile: Profile) -> None:
+    def __init__(
+        self, profile: Profile, *, hypershift_state: HypershiftState | None = None
+    ) -> None:
         self._profile = profile
         self._held: dict[LogicalControlId, Action | None] = {}
         self._key_counts: dict[str, int] = {}
         self._mouse_counts: dict[str, int] = {}
-        self._hypershift_held: set[LogicalControlId] = set()
-        self._hypershift_toggled: bool = False
+        self._hypershift = hypershift_state or HypershiftState()
 
     @property
     def hypershift_active(self) -> bool:
-        return bool(self._hypershift_held) or self._hypershift_toggled
+        return self._hypershift.active
+
+    def set_external_hypershift(self, active: bool) -> None:
+        self._hypershift.external_active = bool(active)
 
     @property
     def sensor_rotation_angle(self) -> int:
@@ -88,8 +117,7 @@ class ActionDispatcher:
         for control_id in reversed(tuple(self._held)):
             action = self._held.pop(control_id)
             intents.extend(self._result_for(control_id, action, 0).intents)
-        self._hypershift_held.clear()
-        self._hypershift_toggled = False
+        self._hypershift.clear_local()
         return tuple(intents)
 
     def _result_for(
@@ -130,12 +158,15 @@ class ActionDispatcher:
         if isinstance(action, HypershiftAction):
             if action.mode == "hold":
                 if value == 1:
-                    self._hypershift_held.add(control_id)
+                    self._hypershift.held_controls.add(control_id)
                 elif value == 0:
-                    self._hypershift_held.discard(control_id)
+                    self._hypershift.held_controls.discard(control_id)
             elif value == 1:
-                self._hypershift_toggled = not self._hypershift_toggled
+                self._hypershift.toggled = not self._hypershift.toggled
             return DispatchResult(True)
+        if isinstance(action, TextAction):
+            intents = (TextOutputIntent(action.text, action.trailing_key),) if value == 1 else ()
+            return DispatchResult(True, intents)
         if action.turbo_hz is not None:
             if value in {0, 1}:
                 return DispatchResult(True, (TurboIntent(control_id, action, value == 1),))
@@ -144,6 +175,9 @@ class ActionDispatcher:
             return DispatchResult(True, tuple(self._key_intents(action.key, value)))
         if isinstance(action, KeyComboAction):
             return DispatchResult(True, tuple(self._combo_intents(action, value)))
+        if isinstance(action, ScrollAction):
+            intents = (ScrollOutputIntent(action.direction, action.ticks),) if value == 1 else ()
+            return DispatchResult(True, intents)
         return DispatchResult(True, tuple(self._mouse_intents(action.button, value)))
 
     def _key_intents(self, key: str, value: int) -> list[KeyOutputIntent]:

@@ -26,6 +26,8 @@ class _Ecodes(Protocol):
     EV_REL: int
     REL_X: int
     REL_Y: int
+    REL_HWHEEL: int
+    REL_WHEEL: int
     BTN_LEFT: int
     BTN_RIGHT: int
     BTN_MIDDLE: int
@@ -60,6 +62,8 @@ class VirtualMouse(MouseOutput):
         rel_event_type: int = 2,
         rel_x_code: int = 0,
         rel_y_code: int = 1,
+        rel_hwheel_code: int = 6,
+        rel_wheel_code: int = 8,
     ) -> None:
         self._device = device
         self._event_type = event_type
@@ -67,6 +71,8 @@ class VirtualMouse(MouseOutput):
         self._rel_event_type = rel_event_type
         self._rel_x_code = rel_x_code
         self._rel_y_code = rel_y_code
+        self._rel_hwheel_code = rel_hwheel_code
+        self._rel_wheel_code = rel_wheel_code
         self._held_codes: set[int] = set()
         self._closed = False
 
@@ -97,6 +103,26 @@ class VirtualMouse(MouseOutput):
                 self._device.write(self._rel_event_type, self._rel_x_code, dx)
             if dy != 0:
                 self._device.write(self._rel_event_type, self._rel_y_code, dy)
+            self._device.syn()
+        except Exception:
+            self._fail_closed()
+            raise
+
+    def emit_scroll(self, direction: str, ticks: int = 1) -> None:
+        if self._closed:
+            raise OSError("virtual mouse is closed")
+        if ticks <= 0:
+            return
+        code_delta = {
+            "up": (self._rel_wheel_code, ticks),
+            "down": (self._rel_wheel_code, -ticks),
+            "right": (self._rel_hwheel_code, ticks),
+            "left": (self._rel_hwheel_code, -ticks),
+        }.get(direction)
+        if code_delta is None:
+            raise ValueError(f"unsupported scroll direction {direction!r}")
+        try:
+            self._device.write(self._rel_event_type, code_delta[0], code_delta[1])
             self._device.syn()
         except Exception:
             self._fail_closed()
@@ -162,7 +188,7 @@ def create_virtual_mouse() -> VirtualMouse:
     device = factory(
         events={
             ecodes.EV_KEY: tuple(button_codes.values()),
-            ecodes.EV_REL: (ecodes.REL_X, ecodes.REL_Y),
+            ecodes.EV_REL: (ecodes.REL_X, ecodes.REL_Y, ecodes.REL_HWHEEL, ecodes.REL_WHEEL),
         },
         name=VIRTUAL_MOUSE_NAME,
         phys=VIRTUAL_MOUSE_PHYS,
@@ -178,4 +204,6 @@ def create_virtual_mouse() -> VirtualMouse:
         rel_event_type=ecodes.EV_REL,
         rel_x_code=ecodes.REL_X,
         rel_y_code=ecodes.REL_Y,
+        rel_hwheel_code=ecodes.REL_HWHEEL,
+        rel_wheel_code=ecodes.REL_WHEEL,
     )

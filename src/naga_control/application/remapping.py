@@ -4,125 +4,56 @@ import asyncio
 import logging
 from collections.abc import Callable, Mapping
 from contextlib import suppress
-from typing import Protocol
 
 from naga_control.adapters.evdev.discovery import EventNode, NagaConnection
-from naga_control.adapters.evdev.frames import FrameParser
-from naga_control.adapters.evdev.signatures import translations_for
-from naga_control.adapters.evdev.source import AsyncInputSource
-from naga_control.adapters.uinput.proxy import prepare_ready_proxy
+from naga_control.application.session_helpers import (
+    PreparedSource as PreparedSource,
+)
+from naga_control.application.session_helpers import (
+    RunningSourceReader as RunningSourceReader,
+)
+from naga_control.application.session_helpers import (
+    SessionDeviceActions as SessionDeviceActions,
+)
+from naga_control.application.session_helpers import (
+    SourceProxyReadinessWaiter as SourceProxyReadinessWaiter,
+)
+from naga_control.application.session_helpers import (
+    SourceReaderFactory as SourceReaderFactory,
+)
+from naga_control.application.session_helpers import (
+    create_source_reader as create_source_reader,
+)
+from naga_control.application.session_helpers import (
+    mapped_nodes,
+)
+from naga_control.application.session_helpers import (
+    sanitized_errno as _sanitized_errno,
+)
+from naga_control.application.session_helpers import (
+    sanitized_interface as _sanitized_interface,
+)
 from naga_control.domain.intents import (
     DeviceActionIntent,
     DpiClutchIntent,
     KeyOutputIntent,
     MacroIntent,
     MouseButtonOutputIntent,
+    ScrollOutputIntent,
+    TextOutputIntent,
     TurboIntent,
 )
 from naga_control.domain.macros import MacroDefinition
 from naga_control.domain.profiles import LogicalControlId, Profile
-from naga_control.ports.forwarding import (
-    ForwardingProxy,
-    ForwardingProxyFactory,
-    ForwardingProxySpec,
-)
-from naga_control.ports.hardware import DeviceActionSubmitter
+from naga_control.ports.forwarding import ForwardingProxyFactory
 from naga_control.ports.output import KeyboardOutput, MouseOutput
-from naga_control.service.action_dispatcher import ActionDispatcher
-from naga_control.service.frame_planner import FramePlanner
+from naga_control.service.action_dispatcher import ActionDispatcher, HypershiftState
 from naga_control.service.macro_scheduler import MacroScheduler
-from naga_control.service.source_forwarding import ManagedSource
-from naga_control.service.source_frame_consumer import SourceFrameConsumer
-from naga_control.service.source_reader import SourceReader
 from naga_control.service.system_actions import launch_detached
+from naga_control.service.text_typer import TextTyper
 from naga_control.service.turbo_scheduler import TurboScheduler
 
 logger = logging.getLogger(__name__)
-
-
-def _sanitized_interface(value: object) -> str:
-    if type(value) is str:
-        if value == "00":
-            return "00"
-        if value == "01":
-            return "01"
-        if value == "02":
-            return "02"
-    return "unknown"
-
-
-def _sanitized_errno(error: BaseException | None) -> int | None:
-    raw = getattr(error, "errno", None)
-    if type(raw) is int and 1 <= raw <= 4095:
-        return raw
-    return None
-
-
-class PreparedSource(AsyncInputSource, ManagedSource, Protocol):
-    @property
-    def node(self) -> EventNode: ...
-
-    @property
-    def forwarding_proxy_spec(self) -> ForwardingProxySpec: ...
-
-
-class SourceProxyReadinessWaiter(Protocol):
-    def wait_ready(self, spec: ForwardingProxySpec) -> None: ...
-
-
-class RunningSourceReader(Protocol):
-    def start(self) -> None: ...
-
-    async def run(self) -> object: ...
-
-    def stop(self) -> None: ...
-
-
-class SessionDeviceActions(DeviceActionSubmitter, Protocol):
-    async def start(self) -> None: ...
-
-    async def stop(self) -> None: ...
-
-
-class SourceReaderFactory(Protocol):
-    def __call__(
-        self,
-        source: PreparedSource,
-        profile: Profile,
-        keyboard: KeyboardOutput,
-        mouse: MouseOutput,
-        device_actions: DeviceActionSubmitter,
-        proxy_factory: ForwardingProxyFactory,
-        readiness_waiter: SourceProxyReadinessWaiter,
-    ) -> RunningSourceReader: ...
-
-
-def create_source_reader(
-    source: PreparedSource,
-    profile: Profile,
-    keyboard: KeyboardOutput,
-    mouse: MouseOutput,
-    device_actions: DeviceActionSubmitter,
-    proxy_factory: ForwardingProxyFactory,
-    readiness_waiter: SourceProxyReadinessWaiter,
-    *,
-    macro_scheduler: MacroScheduler | None = None,
-) -> SourceReader:
-    """Build the ordered, proxy-before-grab path for one known physical node."""
-    planner = FramePlanner(ActionDispatcher(profile))
-    consumer = SourceFrameConsumer(
-        planner,
-        source,
-        _proxy_preparer(source.forwarding_proxy_spec, proxy_factory, readiness_waiter),
-        keyboard,
-        mouse,
-        device_actions,
-        macro_scheduler=macro_scheduler,
-    )
-    parser = FrameParser(
-        source.node, translations_for(source.node.product_id, profile.plate_layout)
-    )
-    return SourceReader(source, parser, consumer)
 
 
 class FirstSliceSession:
@@ -153,8 +84,10 @@ class FirstSliceSession:
         self._readiness_waiter = readiness_waiter
         self._reader_factory = reader_factory
         self._on_failure = on_failure
+        self._hypershift = HypershiftState()
         self._macro_scheduler = MacroScheduler(keyboard, mouse, macros)
-        self._vendor_dispatcher = ActionDispatcher(profile)
+        self._text_typer = TextTyper(keyboard)
+        self._vendor_dispatcher = ActionDispatcher(profile, hypershift_state=self._hypershift)
         self._vendor_turbo = TurboScheduler(keyboard, mouse)
         self._tasks: list[asyncio.Task[object]] = []
         self._readers: list[RunningSourceReader] = []
@@ -190,7 +123,7 @@ class FirstSliceSession:
             await self._device_actions.start()
             if self._stopped:
                 raise RuntimeError("first-slice session is stopped")
-            for node in _mapped_nodes(self._connection, self._profile):
+            for node in mapped_nodes(self._connection, self._profile):
                 source = self._source_opener(node)
                 try:
                     if self._reader_factory is create_source_reader:
@@ -203,6 +136,8 @@ class FirstSliceSession:
                             self._proxy_factory,
                             self._readiness_waiter,
                             macro_scheduler=self._macro_scheduler,
+                            hypershift_state=self._hypershift,
+                            text_typer=self._text_typer,
                         )
                     else:
                         reader = self._reader_factory(
@@ -256,6 +191,7 @@ class FirstSliceSession:
         cleanup.extend(
             (
                 self._vendor_turbo.stop_all,
+                self._text_typer.stop_all,
                 self._keyboard.release_all,
                 self._mouse.release_all,
                 self._keyboard.close,
@@ -268,13 +204,17 @@ class FirstSliceSession:
             except Exception as exc:
                 if first_error is None:
                     first_error = exc
-        try:
-            await self._device_actions.stop()
-        except Exception as exc:
-            if first_error is None:
-                first_error = exc
+        for closer in (self._text_typer.close, self._device_actions.stop):
+            try:
+                await closer()
+            except Exception as exc:
+                if first_error is None:
+                    first_error = exc
         if first_error is not None:
             raise first_error
+
+    def set_external_hypershift(self, active: bool) -> None:
+        self._hypershift.external_active = bool(active)
 
     def inject_control(self, control_id: LogicalControlId, value: int) -> None:
         """Dispatch a vendor HID button event that is not exposed over evdev."""
@@ -286,6 +226,12 @@ class FirstSliceSession:
                 self._keyboard.emit(intent)
             elif isinstance(intent, MouseButtonOutputIntent):
                 self._mouse.emit(intent)
+            elif isinstance(intent, ScrollOutputIntent):
+                emit_scroll = getattr(self._mouse, "emit_scroll", None)
+                if callable(emit_scroll):
+                    emit_scroll(intent.direction, intent.ticks)
+            elif isinstance(intent, TextOutputIntent):
+                self._text_typer.handle(intent)
             elif isinstance(intent, TurboIntent):
                 self._vendor_turbo.handle(intent)
             elif isinstance(intent, MacroIntent):
@@ -301,6 +247,7 @@ class FirstSliceSession:
 
     def release_all(self) -> None:
         """Release generated output without tearing down physical forwarding."""
+        self._text_typer.stop_all()
         first_error: Exception | None = None
         for release in (self._keyboard.release_all, self._mouse.release_all):
             try:
@@ -371,17 +318,3 @@ class FirstSliceSession:
             except Exception as exc:
                 logger.error("input failure output release cleanup failed: %s", type(exc).__name__)
             self._request_stop()
-
-
-def _proxy_preparer(
-    spec: ForwardingProxySpec,
-    factory: ForwardingProxyFactory,
-    waiter: SourceProxyReadinessWaiter,
-) -> Callable[[], ForwardingProxy]:
-    return lambda: prepare_ready_proxy(factory, waiter, spec)
-
-
-def _mapped_nodes(connection: NagaConnection, profile: Profile) -> tuple[EventNode, ...]:
-    translations = translations_for(connection.product_id, profile.plate_layout)
-    interfaces = {signature.interface_number for signature in translations}
-    return tuple(node for node in connection.nodes if node.interface_number in interfaces)

@@ -110,15 +110,27 @@ class MacroRecorder:
     def feed_event(self, event_type: int, code: int, value: int, timestamp_ns: int) -> None:
         if not self._recording:
             return
-        if self._record_mouse_move and event_type == EV_REL and code in {REL_X, REL_Y} and value != 0:
-            if self._pending_move_ns is not None and timestamp_ns - self._pending_move_ns >= _MOVE_COALESCE_NS:
+        if (
+            self._record_mouse_move
+            and event_type == EV_REL
+            and code in {REL_X, REL_Y}
+            and value != 0
+        ):
+            if (
+                self._pending_move_ns is not None
+                and timestamp_ns - self._pending_move_ns >= _MOVE_COALESCE_NS
+            ):
                 self._flush_pending_move()
             if self._pending_move_ns is None:
                 self._pending_move_ns = timestamp_ns
             if code == REL_X:
-                self._pending_dx = max(-_MAX_MOVE_DELTA, min(_MAX_MOVE_DELTA, self._pending_dx + value))
+                self._pending_dx = max(
+                    -_MAX_MOVE_DELTA, min(_MAX_MOVE_DELTA, self._pending_dx + value)
+                )
             else:
-                self._pending_dy = max(-_MAX_MOVE_DELTA, min(_MAX_MOVE_DELTA, self._pending_dy + value))
+                self._pending_dy = max(
+                    -_MAX_MOVE_DELTA, min(_MAX_MOVE_DELTA, self._pending_dy + value)
+                )
             return
         if event_type != EV_KEY or value not in {0, 1}:
             return

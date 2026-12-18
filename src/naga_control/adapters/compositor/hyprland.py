@@ -45,9 +45,7 @@ def parse_activewindow_line(line: str) -> tuple[str, str] | None:
     return window_class, window_title
 
 
-def match_profile_for_window(
-    config: Configuration, window_class: str, window_title: str
-) -> str:
+def match_profile_for_window(config: Configuration, window_class: str, window_title: str) -> str:
     """Return the first profile whose auto_match matches, else default_profile."""
     for profile_id, profile in config.profiles:
         for rule in profile.auto_match:

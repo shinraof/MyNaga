@@ -28,6 +28,7 @@ METHODS: dict[str, tuple[tuple[object, ...], str, str, object]] = {
     "BeginCalibration": ((), "", "b", True),
     "EndCalibration": ((), "", "b", False),
     "SetProfilePinned": ((True,), "b", "b", True),
+    "SetHypershiftActive": ((True,), "b", "b", True),
 }
 
 
@@ -108,6 +109,10 @@ class Service:
     def set_profile_pinned(self, pinned: bool) -> bool:
         self.record("SetProfilePinned", pinned)
         return pinned
+
+    def set_hypershift_active(self, active: bool) -> bool:
+        self.record("SetHypershiftActive", active)
+        return active
 
 
 async def cancel_tasks(tasks: list[asyncio.Task[object]]) -> None:

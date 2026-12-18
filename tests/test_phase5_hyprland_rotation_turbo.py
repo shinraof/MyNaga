@@ -129,7 +129,9 @@ def test_sensor_rotation_validation_subpixel_accumulation_and_planner() -> None:
 def test_toml_round_trip_for_phase5_fields_and_default_omission() -> None:
     base = default_configuration()
     base_data = to_toml_data(base)
-    default_prof = cast(dict[str, object], cast(dict[str, object], base_data["profiles"])["default"])
+    default_prof = cast(
+        dict[str, object], cast(dict[str, object], base_data["profiles"])["default"]
+    )
     assert "sensor_rotation_angle" not in default_prof
     assert "auto_match" not in default_prof
 

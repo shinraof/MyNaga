@@ -82,7 +82,9 @@ def paint_top_mouse(
         "right_click": rc(0.56, 0.07, 0.19, 0.25),
         "dpi_up": rc(0.165, 0.13, 0.065, 0.085),
         "dpi_down": rc(0.165, 0.23, 0.065, 0.085),
+        "scroll_up": rc(0.472, 0.048, 0.056, 0.048),
         "middle_click": rc(0.465, 0.11, 0.07, 0.155),
+        "scroll_down": rc(0.472, 0.268, 0.056, 0.048),
         "wheel_tilt_left": rc(0.43, 0.145, 0.032, 0.085),
         "wheel_tilt_right": rc(0.538, 0.145, 0.032, 0.085),
         "top_front": rc(0.455, 0.305, 0.09, 0.052),
@@ -141,6 +143,12 @@ def _draw_top_button(
         dx = -3.0 if cid == "wheel_tilt_left" else 3.0
         painter.drawLine(QPointF(cx - dx, cy - 4), QPointF(cx + dx, cy))
         painter.drawLine(QPointF(cx + dx, cy), QPointF(cx - dx, cy + 4))
+    elif cid in {"scroll_up", "scroll_down"}:
+        painter.setPen(QPen(accent if (selected or hovered) else QColor("#7E8794"), 1.4))
+        cx, cy = rect.center().x(), rect.center().y()
+        dy = -2.5 if cid == "scroll_up" else 2.5
+        painter.drawLine(QPointF(cx - 4, cy - dy), QPointF(cx, cy + dy))
+        painter.drawLine(QPointF(cx, cy + dy), QPointF(cx + 4, cy - dy))
 
 
 def paint_side_mouse(
@@ -250,7 +258,9 @@ def paint_side_mouse(
     return hit_rects
 
 
-def render_view_thumbnail(mode: str, *, active_plate: bool) -> QPixmap:
+def render_view_thumbnail(
+    mode: str, *, active_plate: bool, attached_plate: bool = False
+) -> QPixmap:
     """Render a crisp 52x52 Synapse-style view thumbnail card icon."""
     size = 52
     pix = QPixmap(size, size)
@@ -265,6 +275,10 @@ def render_view_thumbnail(mode: str, *, active_plate: bool) -> QPixmap:
         paint_side_mouse(
             painter, rect, plate, hovered_id=None, selected_id=None, accent=_RAZER_GREEN
         )
+    if attached_plate:
+        painter.setBrush(QBrush(QColor("#38BDF8")))
+        painter.setPen(QPen(QColor("#0B0B0B"), 1.0))
+        painter.drawEllipse(QRectF(size - 13, 4, 9, 9))
     if active_plate:
         badge = QRectF(size - 16, size - 16, 13, 13)
         painter.setBrush(QBrush(_RAZER_GREEN))

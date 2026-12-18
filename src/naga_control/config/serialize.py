@@ -14,6 +14,8 @@ from naga_control.domain.actions import (
     LaunchAction,
     MacroAction,
     MouseButtonAction,
+    ScrollAction,
+    TextAction,
 )
 from naga_control.domain.profiles import (
     Binding,
@@ -120,6 +122,20 @@ def _action_data(action: Action) -> dict[str, object]:
             data["turbo_hz"] = action.turbo_hz
             if action.turbo_mode != "hold":
                 data["turbo_mode"] = action.turbo_mode
+        return data
+    if isinstance(action, ScrollAction):
+        data = {"type": "scroll", "direction": action.direction}
+        if action.ticks != 1:
+            data["ticks"] = action.ticks
+        if action.turbo_hz is not None:
+            data["turbo_hz"] = action.turbo_hz
+            if action.turbo_mode != "hold":
+                data["turbo_mode"] = action.turbo_mode
+        return data
+    if isinstance(action, TextAction):
+        data = {"type": "text", "text": action.text}
+        if action.trailing_key != "none":
+            data["trailing_key"] = action.trailing_key
         return data
     if isinstance(action, DpiClutchAction):
         return {"type": "dpi_clutch", "dpi_x": action.dpi_x, "dpi_y": action.dpi_y}

@@ -43,7 +43,7 @@ def tray_icon_path() -> Path:
     return Path(__file__).resolve().parent / "assets" / "tray.png"
 
 
-def overlay_battery(base: QImage, percent: int) -> QImage:
+def overlay_battery(base: QImage, percent: int, *, charging: bool = False) -> QImage:
     """Paint the battery percentage across the bottom half of the icon."""
     size = base.width()
     overlay = QImage(base)
@@ -55,7 +55,14 @@ def overlay_battery(base: QImage, percent: int) -> QImage:
     font.setBold(True)
     font.setPixelSize(int(banner_height * OVERLAY_MAX_RATIO))
     painter.setFont(font)
-    painter.setPen(QColor(255, 255, 255, 255))
+    color = (
+        QColor(68, 214, 44, 255)
+        if charging
+        else QColor(255, 85, 85, 255)
+        if percent <= 20
+        else QColor(255, 255, 255, 255)
+    )
+    painter.setPen(color)
     painter.drawText(banner, Qt.AlignmentFlag.AlignCenter, str(percent))
     painter.end()
     return overlay
@@ -363,11 +370,15 @@ class TrayIcon(QObject):
         transport = f" · {snapshot.transport}" if snapshot and snapshot.transport else ""
         battery = snapshot.observed.battery_percent if snapshot else None
         charging = snapshot.observed.charging if snapshot else False
+        plate = snapshot.observed.attached_plate if snapshot else None
+        plate_text = f" · {plate}-btn" if plate is not None else ""
         if battery is not None:
-            overlay = overlay_battery(self._base, round(battery))
+            overlay = overlay_battery(self._base, round(battery), charging=bool(charging))
             self.icon.setIcon(QIcon(QPixmap.fromImage(overlay)))
             bolt = " (charging)" if charging else ""
-            self.icon.setToolTip(f"Naga Control — {status}{transport} · {round(battery)}%{bolt}")
+            self.icon.setToolTip(
+                f"Naga Control — {status}{transport} · {round(battery)}%{bolt}{plate_text}"
+            )
         else:
             self.icon.setIcon(QIcon(QPixmap.fromImage(self._base)))
-            self.icon.setToolTip(f"Naga Control — {status}{transport}")
+            self.icon.setToolTip(f"Naga Control — {status}{transport}{plate_text}")

@@ -26,7 +26,12 @@ def parse_macros_table(value: object) -> tuple[tuple[str, MacroDefinition], ...]
     for macro_id, entry in table.items():
         validated_id = validate_macro_id(macro_id, f"macros.{macro_id}")
         result.append(
-            (validated_id, macro_definition_from_dict(_table(entry, f"macros.{macro_id}"), f"macros.{macro_id}"))
+            (
+                validated_id,
+                macro_definition_from_dict(
+                    _table(entry, f"macros.{macro_id}"), f"macros.{macro_id}"
+                ),
+            )
         )
     return tuple(result)
 
@@ -42,9 +47,7 @@ def macro_definition_from_dict(data: Mapping[str, object], path: str = "macro") 
         _parse_step(step, f"{path}.steps[{index}]") for index, step in enumerate(step_items)
     )
     delay_mode = _string(data.get("delay_mode", "recorded"), f"{path}.delay_mode")
-    fixed_delay_ms = _integer(
-        data.get("fixed_delay_ms", 20), f"{path}.fixed_delay_ms", 1, 10_000
-    )
+    fixed_delay_ms = _integer(data.get("fixed_delay_ms", 20), f"{path}.fixed_delay_ms", 1, 10_000)
     jitter_ms = _integer(data.get("jitter_ms", 0), f"{path}.jitter_ms", 0, 1_000)
     try:
         return MacroDefinition(

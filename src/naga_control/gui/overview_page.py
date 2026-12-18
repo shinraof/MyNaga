@@ -44,6 +44,7 @@ class OverviewPage(QWidget):
         self.status_label.setWordWrap(True)
         self.mode_error_label = QLabel("none")
         self.mode_error_label.setWordWrap(True)
+        self.attached_plate_label = QLabel("unknown")
         self.observed_dpi_label = QLabel("unknown")
         self.scroll_mode_label = QLabel("unknown")
         self.poll_rate_label = QLabel("unknown")
@@ -80,6 +81,7 @@ class OverviewPage(QWidget):
         form.addRow("Observed device mode", self.mode_label)
         form.addRow("Mode error", self.mode_error_label)
         form.addRow("Transport", self.transport_label)
+        form.addRow("Attached side plate", self.attached_plate_label)
         form.addRow("Hardware error", self.error_label)
         form.addRow("Observed DPI", self.observed_dpi_label)
         form.addRow("Scroll wheel mode", self.scroll_mode_label)
@@ -165,6 +167,11 @@ class OverviewPage(QWidget):
         self.calibrating_label.setText("yes" if snapshot and snapshot.calibrating else "no")
         self.error_label.setText(snapshot.error if snapshot and snapshot.error else "none")
         observed = snapshot.observed if snapshot else None
+        self.attached_plate_label.setText(
+            f"{observed.attached_plate}-button"
+            if observed and observed.attached_plate is not None
+            else "unknown"
+        )
         dpi = observed.dpi if observed else None
         self.observed_dpi_label.setText(
             f"{dpi[0]}x{dpi[1]} (stage {observed.active_dpi_stage})"

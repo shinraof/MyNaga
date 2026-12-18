@@ -29,25 +29,12 @@ from naga_control.config._toml_primitives import (
 from naga_control.config._toml_primitives import (
     validate_fields as _fields,
 )
-from naga_control.config.macros_toml import parse_macro_action, parse_macros_table
+from naga_control.config.actions_toml import parse_action_table
+from naga_control.config.macros_toml import parse_macros_table
 from naga_control.config.profile_extras_toml import (
     parse_auto_match,
     parse_sensor_rotation_angle,
     parse_trigger_plate,
-    parse_turbo_mode,
-)
-from naga_control.domain.actions import (
-    Action,
-    DeviceAction,
-    DeviceActionToken,
-    DisabledAction,
-    DpiClutchAction,
-    HypershiftAction,
-    HypershiftMode,
-    KeyAction,
-    KeyComboAction,
-    LaunchAction,
-    MouseButtonAction,
 )
 from naga_control.domain.errors import ConfigValidationError
 from naga_control.domain.hardware import DeviceMode
@@ -69,7 +56,15 @@ from naga_control.domain.profiles import (
 )
 
 ROOT_FIELDS = frozenset(
-    {"schema_version", "revision", "default_profile", "active_profile", "profiles", "mode", "macros"}
+    {
+        "schema_version",
+        "revision",
+        "default_profile",
+        "active_profile",
+        "profiles",
+        "mode",
+        "macros",
+    }
 )
 ROOT_OPTIONAL_FIELDS = frozenset({"mode", "macros"})
 PROFILE_FIELDS = frozenset(
@@ -115,7 +110,12 @@ def parse_toml(document: str) -> Configuration:
     )
     macros = parse_macros_table(root["macros"]) if "macros" in root else ()
     return Configuration(
-        revision, default_profile, active_profile, profiles, mode=cast(DeviceMode, mode), macros=macros
+        revision,
+        default_profile,
+        active_profile,
+        profiles,
+        mode=cast(DeviceMode, mode),
+        macros=macros,
     )
 
 
@@ -187,90 +187,9 @@ def _parse_binding_table(value: object, path: str, allowed: frozenset[str]) -> t
     if unknown:
         raise ConfigValidationError(f"{path}.{sorted(unknown)[0]}", "is not a valid control ID")
     return tuple(
-        Binding(as_logical_control(control_id), _parse_action(action, f"{path}.{control_id}"))
+        Binding(as_logical_control(control_id), parse_action_table(action, f"{path}.{control_id}"))
         for control_id, action in table.items()
     )
-
-
-def _parse_action(value: object, path: str) -> Action:
-    table = _table(value, path)
-    action_type = _string(_required(table, "type", path), f"{path}.type")
-    allowed_fields = {
-        "disabled": {"type"},
-        "key": {"type", "key", "turbo_hz", "turbo_mode"},
-        "key_combo": {"type", "modifiers", "key", "turbo_hz", "turbo_mode"},
-        "mouse_button": {"type", "button", "turbo_hz", "turbo_mode"},
-        "device": {"type", "action"},
-        "dpi_clutch": {"type", "dpi_x", "dpi_y"},
-        "launch": {"type", "command"},
-        "hypershift": {"type", "mode"},
-        "macro": {"type", "macro_id", "play_mode", "repeat_count"},
-    }
-    optional_fields = {
-        "key": frozenset({"turbo_hz", "turbo_mode"}),
-        "key_combo": frozenset({"turbo_hz", "turbo_mode"}),
-        "mouse_button": frozenset({"turbo_hz", "turbo_mode"}),
-        "hypershift": frozenset({"mode"}),
-        "macro": frozenset({"play_mode", "repeat_count"}),
-    }
-    if action_type not in allowed_fields:
-        raise ConfigValidationError(f"{path}.type", "must be a supported action type")
-    _fields(
-        table,
-        allowed_fields[action_type],
-        path,
-        optional=optional_fields.get(action_type, frozenset()),
-    )
-    turbo_hz = (
-        _integer(table["turbo_hz"], f"{path}.turbo_hz", 1, 50)
-        if "turbo_hz" in table
-        else None
-    )
-    turbo_mode = parse_turbo_mode(table, path)
-    try:
-        if action_type == "disabled":
-            return DisabledAction()
-        if action_type == "key":
-            return KeyAction(
-                _string(_required(table, "key", path), f"{path}.key"),
-                turbo_hz=turbo_hz,
-                turbo_mode=turbo_mode,
-            )
-        if action_type == "key_combo":
-            return KeyComboAction(
-                tuple(
-                    _string(item, f"{path}.modifiers[{index}]")
-                    for index, item in enumerate(
-                        _array(_required(table, "modifiers", path), f"{path}.modifiers")
-                    )
-                ),
-                _string(_required(table, "key", path), f"{path}.key"),
-                turbo_hz=turbo_hz,
-                turbo_mode=turbo_mode,
-            )
-        if action_type == "mouse_button":
-            return MouseButtonAction(
-                _string(_required(table, "button", path), f"{path}.button"),
-                turbo_hz=turbo_hz,
-                turbo_mode=turbo_mode,
-            )
-        if action_type == "dpi_clutch":
-            return DpiClutchAction(
-                _integer(_required(table, "dpi_x", path), f"{path}.dpi_x", 100, 50000),
-                _integer(_required(table, "dpi_y", path), f"{path}.dpi_y", 100, 50000),
-            )
-        if action_type == "launch":
-            return LaunchAction(_string(_required(table, "command", path), f"{path}.command"))
-        if action_type == "hypershift":
-            mode = _string(table.get("mode", "hold"), f"{path}.mode")
-            return HypershiftAction(cast(HypershiftMode, mode))
-        if action_type == "macro":
-            return parse_macro_action(table, path)
-        return DeviceAction(
-            cast(DeviceActionToken, _string(_required(table, "action", path), f"{path}.action"))
-        )
-    except ConfigValidationError as exc:
-        raise ConfigValidationError(f"{path}.{exc.field_path}", exc.message) from exc
 
 
 def _parse_dpi(value: object, path: str) -> DpiSettings:

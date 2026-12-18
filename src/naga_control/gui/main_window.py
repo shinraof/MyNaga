@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 
 from naga_control.config import parse_toml
 from naga_control.domain.errors import ConfigValidationError
-from naga_control.domain.profiles import ScrollMode
+from naga_control.domain.profiles import Configuration, ScrollMode
 from naga_control.gui.autostart import AutostartStore
 from naga_control.gui.buttons_page import ButtonsPage
 from naga_control.gui.device_page import DevicePage
@@ -123,7 +123,10 @@ class MainWindow(QMainWindow):
         self._update_header()
         opening_size = QSize(1280, 660)
         available = self.screen().availableGeometry()
-        opening_size.scale(QSize(int(available.width() * 0.9), int(available.height() * 0.9)), Qt.AspectRatioMode.KeepAspectRatio)
+        opening_size.scale(
+            QSize(int(available.width() * 0.9), int(available.height() * 0.9)),
+            Qt.AspectRatioMode.KeepAspectRatio,
+        )
         self.resize(opening_size * 0.75)
 
         self._poll_timer = QTimer(self)
@@ -142,7 +145,11 @@ class MainWindow(QMainWindow):
             logger.info("system tray unavailable; closing the window will quit")
 
     def _is_apply_busy(self) -> bool:
-        return bool(self._profile_switching or self._scroll_switching or self.model.apply_status == "applying…")
+        return bool(
+            self._profile_switching
+            or self._scroll_switching
+            or self.model.apply_status == "applying…"
+        )
 
     def _request_pin_profile(self, pinned: bool) -> None:
         self._run(lambda: self.presenter.set_profile_pinned(pinned))
@@ -203,23 +210,11 @@ class MainWindow(QMainWindow):
         if not self._confirm_discard():
             self._update_header()
             return
-        document = self.model.configuration_document
-        if (
-            self._profile_switching
-            or self._scroll_switching
-            or self._restart_guard.restart_busy
-            or not self.model.connection.reachable
-            or document is None
-            or not is_software_verified(self.model)
-            or self.model.apply_status == "applying…"
-        ):
+        parsed = self._parsed_mutable_config()
+        if parsed is None:
             self._update_header()
             return
-        try:
-            configuration = parse_toml(document)
-        except ConfigValidationError:
-            self._update_header()
-            return
+        _, configuration = parsed
         if profile_id == configuration.active_profile or profile_id not in {
             identifier for identifier, _ in configuration.profiles
         }:
@@ -231,10 +226,34 @@ class MainWindow(QMainWindow):
         self._profile_switching = True
         if self._tray is not None:
             self._tray.set_profile_switching(True)
-        for editor in (self.device, self.buttons, self.settings):
-            editor.setEnabled(False)
+        self._set_editors_enabled(False)
         self.model.set_apply_status("Switching profile...")
         self._run(lambda: self._select_profile(profile_id))
+
+    def _set_editors_enabled(self, enabled: bool) -> None:
+        for editor in (self.device, self.buttons, self.settings):
+            editor.setEnabled(enabled)
+
+    def _parsed_mutable_config(
+        self, *, invalid_status: str | None = None
+    ) -> tuple[str, Configuration] | None:
+        document = self.model.configuration_document
+        if (
+            self._profile_switching
+            or self._scroll_switching
+            or self._restart_guard.restart_busy
+            or not self.model.connection.reachable
+            or document is None
+            or not is_software_verified(self.model)
+            or self.model.apply_status == "applying…"
+        ):
+            return None
+        try:
+            return document, parse_toml(document)
+        except ConfigValidationError:
+            if invalid_status is not None:
+                self.model.set_apply_status(invalid_status)
+            return None
 
     async def _select_profile(self, profile_id: str) -> None:
         if not self.model.connection.reachable:
@@ -259,8 +278,7 @@ class MainWindow(QMainWindow):
         self._profile_discard_pending = False
         if self._tray is not None:
             self._tray.set_profile_switching(False)
-        for editor in (self.device, self.buttons, self.settings):
-            editor.setEnabled(True)
+        self._set_editors_enabled(True)
         self._update_header()
 
     def _request_scroll(
@@ -269,22 +287,10 @@ class MainWindow(QMainWindow):
         acceleration: bool | None,
         smart_reel: bool | None,
     ) -> None:
-        document = self.model.configuration_document
-        if (
-            self._scroll_switching
-            or self._profile_switching
-            or self._restart_guard.restart_busy
-            or self.model.apply_status == "applying…"
-            or not self.model.connection.reachable
-            or document is None
-            or not is_software_verified(self.model)
-        ):
+        parsed = self._parsed_mutable_config(invalid_status="Invalid scroll settings")
+        if parsed is None:
             return
-        try:
-            configuration = parse_toml(document)
-        except ConfigValidationError:
-            self.model.set_apply_status("Invalid scroll settings")
-            return
+        document, configuration = parsed
         if self.settings.profile_id == configuration.active_profile and (
             self.settings.scroll_section.has_unsaved_changes()
         ):
@@ -297,22 +303,10 @@ class MainWindow(QMainWindow):
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
-            document = self.model.configuration_document
-            if (
-                self._scroll_switching
-                or self._profile_switching
-                or self._restart_guard.restart_busy
-                or self.model.apply_status == "applying…"
-                or not self.model.connection.reachable
-                or document is None
-                or not is_software_verified(self.model)
-            ):
+            parsed = self._parsed_mutable_config(invalid_status="Invalid scroll settings")
+            if parsed is None:
                 return
-            try:
-                configuration = parse_toml(document)
-            except ConfigValidationError:
-                self.model.set_apply_status("Invalid scroll settings")
-                return
+            document, configuration = parsed
         try:
             profile = configuration.profile(configuration.active_profile)
             current = profile.scroll
@@ -329,8 +323,7 @@ class MainWindow(QMainWindow):
         self._scroll_switching = True
         if self._tray is not None:
             self._tray.set_scroll_switching(True)
-        for editor in (self.device, self.buttons, self.settings):
-            editor.setEnabled(False)
+        self._set_editors_enabled(False)
         self.model.set_apply_status("Saving scroll settings...")
         self._run(lambda: self._apply_scroll(updated))
 
@@ -373,8 +366,7 @@ class MainWindow(QMainWindow):
                     )
         if self._tray is not None:
             self._tray.set_scroll_switching(False)
-        for editor in (self.device, self.buttons, self.settings):
-            editor.setEnabled(True)
+        self._set_editors_enabled(True)
         self._update_header()
 
     def _toggle_visibility(self) -> None:

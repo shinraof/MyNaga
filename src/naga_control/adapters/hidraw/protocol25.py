@@ -171,7 +171,9 @@ class Protocol25Client:
         resp = self.transact(0x00, 0x85, data_size=0x01)
         hz = _CODE_TO_POLL_RATE.get(resp.arguments[0])
         if hz is None:
-            raise Protocol25Error("invalid_response", f"Unknown poll rate code 0x{resp.arguments[0]:02x}")
+            raise Protocol25Error(
+                "invalid_response", f"Unknown poll rate code 0x{resp.arguments[0]:02x}"
+            )
         return hz
 
     def set_poll_rate(self, hz: int) -> None:
@@ -191,7 +193,9 @@ class Protocol25Client:
 
     def set_dpi_xy(self, x: int, y: int) -> None:
         stage = HardwareDpiStage(x, y)
-        payload = bytes((VARSTORE_PERSISTENT,)) + stage.x.to_bytes(2, "big") + stage.y.to_bytes(2, "big")
+        payload = (
+            bytes((VARSTORE_PERSISTENT,)) + stage.x.to_bytes(2, "big") + stage.y.to_bytes(2, "big")
+        )
         self.transact(0x04, 0x05, payload, data_size=0x07)
 
     def get_dpi_stages(self) -> tuple[int, tuple[HardwareDpiStage, ...]]:

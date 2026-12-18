@@ -127,9 +127,7 @@ class HidrawPlateMonitor:
         matched, layout = parse_plate_event(data)
         if not matched or layout is None:
             return False
-        await self._service.handle_plate_attached(
-            layout, allow_profile_switch=not self._pinned
-        )
+        await self._service.handle_plate_attached(layout, allow_profile_switch=not self._pinned)
         return True
 
     async def start(self) -> None:
@@ -171,9 +169,7 @@ class HidrawPlateMonitor:
             fds[fd] = path
             loop.add_reader(fd, self._on_readable, loop, fds, fd)
 
-    def _on_readable(
-        self, loop: asyncio.AbstractEventLoop, fds: dict[int, str], fd: int
-    ) -> None:
+    def _on_readable(self, loop: asyncio.AbstractEventLoop, fds: dict[int, str], fd: int) -> None:
         try:
             data = os.read(fd, 64)
         except BlockingIOError:
@@ -193,9 +189,7 @@ class HidrawPlateMonitor:
             task.add_done_callback(_consume_task_error)
 
     async def _dispatch_plate(self, layout: PlateLayout) -> None:
-        await self._service.handle_plate_attached(
-            layout, allow_profile_switch=not self._pinned
-        )
+        await self._service.handle_plate_attached(layout, allow_profile_switch=not self._pinned)
 
     @staticmethod
     def _close_fd(loop: asyncio.AbstractEventLoop, fds: dict[int, str], fd: int) -> None:

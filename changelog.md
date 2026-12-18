@@ -18,14 +18,15 @@ installing or upgrading.
 
 ### Fixed
 
-## [0.6.0] - 2026-12-06
+## [0.6.0] - 2026-12-18
 
 This release introduces direct userspace `hidraw` Protocol 2.5 control for the
 Razer Naga V3 Pro, a Synapse 4-inspired dark GUI with interactive mouse artwork
 and top profile bar, hardware magnetic side-plate detection, userspace vendor
-button decoding, desktop OSD notifications, Hypershift dual-layer remapping,
-Hyprland per-app auto-profile switching, and live macro recording with
-coalesced mouse-movement steps.
+button decoding, scroll-wheel remapping, desktop OSD notifications, Hypershift
+dual-layer remapping (including D-Bus/compositor trigger), Hyprland per-app
+auto-profile switching, printable-ASCII text & lighting actions, and a full
+manual/recorded macro authoring workflow.
 
 ### Added
 
@@ -35,25 +36,41 @@ coalesced mouse-movement steps.
 - Hardware magnetic side-plate hot-swap detection (`HidrawPlateMonitor` via
   Report ID `0x05`) and startup side-plate read
   (`Protocol25Client.get_attached_plate()` via Protocol 2.5 `(0x00, 0xB9)`),
-  with per-profile `trigger_plate` auto-switching.
+  with per-profile `trigger_plate` auto-switching and live attached-plate UI
+  indicators (`Overview`, `Buttons` tooltip, and canvas thumbnail badge).
 - Userspace Report ID `0x04` vendor button decoding (`dpi_up`, `dpi_down`,
   `top_front`, `top_rear`, `ring_finger`, and underside `profile_button`
   defaulting to `profile_next`).
+- Scroll wheel `scroll_up` and `scroll_down` remappable controls (`EV_REL`
+  `REL_WHEEL` with conditional `REL_WHEEL_HI_RES` suppression) and
+  `ScrollAction` (`up`/`down`/`left`/`right`, `ticks`, Turbo repeat).
 - Synapse 4-inspired dark GUI (`SynapseMouseCanvas`, `SynapseBindingDrawer`,
   `SynapseProfileBar`, `SynapseProfileDialog`) with top profile bar, Pin
   Profile (`SetProfilePinned` D-Bus), TOML profile import/export, and Hyprland
   `.socket2.sock` per-app auto-profile switching.
+- Mouse Settings & Tray polish: Mouse Rotation UI (`-44..+44` deg) with
+  interactive drag calibration strip (`RotationCalibrationStrip`), `"Link X and Y
+  DPI"` toggle, color-coded tray battery overlay (charging/low/normal), and
+  low-battery desktop OSD notifications with hysteresis.
 - Desktop OSD notifications (`DesktopNotifier` over
-  `org.freedesktop.Notifications`) for DPI stage, profile, and side-plate
-  switches.
-- Dual-layer Hypershift (hold & toggle), Turbo (hold & toggle), DPI clutch,
-  Launch actions, host-side `SensorRotator` (`-44..+44` deg), expanded 125-key
+  `org.freedesktop.Notifications`) for DPI stage, profile, side-plate, lighting,
+  and low-battery events.
+- Unified multi-interface `HypershiftState` across mouse `evdev` and vendor
+  interfaces, plus `SetHypershiftActive(bool)` on `org.nagacontrol.Service1` for
+  compositor/Hyprland keybind-driven Hypershift without passive keyboard `evdev`
+  listeners.
+- Printable-ASCII `TextAction` (`text`, `trailing_key`) via `TextTyper`, Switch
+  Lighting device actions (`lighting_toggle`, `lighting_brightness_up`,
+  `lighting_brightness_down`), Turbo (hold & toggle), DPI clutch, Launch
+  actions, host-side `SensorRotator` (`-44..+44` deg), expanded 125-key
   vocabulary (including `f13`–`f24` and media keys), and
   `dpi_stage_cycle` / `profile_next` / `profile_previous`.
 - Drift-compensated `MacroScheduler`, `MouseMoveStep` (`EV_REL` playback),
   live `evdev` `MacroRecorder` with 16 ms coalesced mouse movement capture,
-  `org.nagacontrol.Macros1` D-Bus interface, and `MacrosPage`
-  recording/editing controls.
+  `org.nagacontrol.Macros1` D-Bus interface, manual `MacrosPage` authoring
+  (`New`, `MacroStepDialog` for Key/Chord, Mouse Button, Delay, and Mouse Move
+  steps, double-click editing, `Up`/`Down` step reordering), and standalone
+  Macro TOML `Import` / `Export` with collision disambiguation.
 
 ### Changed
 

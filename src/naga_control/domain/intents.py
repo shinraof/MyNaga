@@ -9,6 +9,9 @@ from naga_control.domain.actions import (
     KeyComboAction,
     MacroPlayMode,
     MouseButtonAction,
+    ScrollAction,
+    ScrollDirection,
+    TextTrailingKey,
 )
 
 type KeyValue = Literal[0, 1, 2]
@@ -27,6 +30,18 @@ class MouseButtonOutputIntent:
 
 
 @dataclass(frozen=True, slots=True)
+class ScrollOutputIntent:
+    direction: ScrollDirection
+    ticks: int = 1
+
+
+@dataclass(frozen=True, slots=True)
+class TextOutputIntent:
+    text: str
+    trailing_key: TextTrailingKey = "none"
+
+
+@dataclass(frozen=True, slots=True)
 class DeviceActionIntent:
     action: DeviceActionToken
 
@@ -34,7 +49,7 @@ class DeviceActionIntent:
 @dataclass(frozen=True, slots=True)
 class TurboIntent:
     control_id: str
-    action: KeyAction | KeyComboAction | MouseButtonAction
+    action: KeyAction | KeyComboAction | MouseButtonAction | ScrollAction
     active: bool
 
 
@@ -62,6 +77,8 @@ class MacroIntent:
 type ActionIntent = (
     KeyOutputIntent
     | MouseButtonOutputIntent
+    | ScrollOutputIntent
+    | TextOutputIntent
     | DeviceActionIntent
     | TurboIntent
     | DpiClutchIntent

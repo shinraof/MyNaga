@@ -24,7 +24,9 @@ def qapp() -> Iterator[QApplication]:
 
 
 @pytest.fixture
-def scroll_host(qapp: QApplication) -> Iterator[tuple[QScrollArea, ClickWheelComboBox, ClickWheelComboBox]]:
+def scroll_host(
+    qapp: QApplication,
+) -> Iterator[tuple[QScrollArea, ClickWheelComboBox, ClickWheelComboBox]]:
     scroll = QScrollArea()
     scroll.setWidgetResizable(True)
     content = QWidget()

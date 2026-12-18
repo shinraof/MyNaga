@@ -83,6 +83,39 @@ def create_service(
         task = asyncio.create_task(_do_cycle(direction))
         task.add_done_callback(_log_cycle_error)
 
+    lighting_state: dict[str, int | None] = {"current": None, "last_nonzero": 100}
+
+    async def adjust_lighting(action: str) -> None:
+        current = lighting_state["current"]
+        if current is None and service is not None:
+            from naga_control.config.toml import parse_toml
+
+            cfg = parse_toml(service.configuration_document())
+            prof = cfg.profile(cfg.active_profile)
+            current = max(
+                prof.lighting.thumb_grid.brightness,
+                prof.lighting.logo.brightness,
+                prof.lighting.scroll_wheel.brightness,
+            )
+            if current > 0:
+                lighting_state["last_nonzero"] = current
+        level = 100 if current is None else current
+        if action == "lighting_toggle":
+            target = (lighting_state["last_nonzero"] or 100) if level == 0 else 0
+        elif action == "lighting_brightness_up":
+            target = min(100, level + 25)
+        else:
+            target = max(0, level - 25)
+        lighting_state["current"] = target
+        if target > 0:
+            lighting_state["last_nonzero"] = target
+        state = await active_worker.set_all_leds_brightness(target)
+        record_hardware_state(state)
+        if notifier is not None:
+            notifier.notify(
+                "lighting", "Naga Lighting", "Off" if target == 0 else f"Brightness: {target}%"
+            )
+
     if load_configuration is None:
         store = TomlConfigStore(default_config_path(environ or os.environ, home or Path.home()))
         config_loader: Callable[[], Configuration | None] = store.load
@@ -95,7 +128,11 @@ def create_service(
         active_worker,
         session_factory
         or create_session_factory(
-            active_worker, record_hardware_state, record_input_failure, cycle_profile
+            active_worker,
+            record_hardware_state,
+            record_input_failure,
+            cycle_profile,
+            adjust_lighting,
         ),
         store,
         notifier=notifier,
@@ -108,6 +145,7 @@ def create_session_factory(
     on_state: Callable[[HardwareState], None] | None = None,
     on_failure: Callable[[FirstSliceSession], None] | None = None,
     on_profile_cycle: Callable[[int], object] | None = None,
+    on_lighting_action: Callable[[str], object] | None = None,
 ) -> Callable[[NagaConnection, Configuration], FirstSliceSession]:
     def create(connection: NagaConnection, configuration: Configuration) -> FirstSliceSession:
         profile = configuration.profile(configuration.active_profile)
@@ -124,6 +162,7 @@ def create_session_factory(
                     worker,
                     on_state=on_state,
                     on_profile_cycle=on_profile_cycle,  # type: ignore[arg-type]
+                    on_lighting_action=on_lighting_action,  # type: ignore[arg-type]
                 ),
                 open_evdev_source,
                 UInputForwardingProxyFactory(),

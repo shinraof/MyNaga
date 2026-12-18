@@ -4,14 +4,17 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from naga_control.adapters.evdev.discovery import EventNode
-from naga_control.domain.profiles import LogicalControlId
+from naga_control.domain.profiles import LogicalControlId, as_logical_control
 
 EV_SYN = 0
 EV_KEY = 1
+EV_REL = 2
 EV_MSC = 4
 SYN_REPORT = 0
 SYN_DROPPED = 3
 MSC_SCAN = 4
+REL_WHEEL = 8
+REL_WHEEL_HI_RES = 11
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +43,7 @@ class LogicalControlEvent:
     value: int
     key_event_index: int = -1
     scan_event_index: int | None = None
+    extra_event_indices: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +72,8 @@ class FrameParser:
         self._controls: list[LogicalControlEvent] = []
         self._pending_scan: tuple[int, int] | None = None
         self._pressed: dict[int, LogicalControlId] = {}
+        self._wheel_events: list[tuple[int, int]] = []
+        self._wheel_hi_res_indices: list[int] = []
         self._discarding = False
 
     def push(self, event: RawInputEvent) -> ParsedFrame | None:
@@ -76,6 +82,8 @@ class FrameParser:
             self._frame.clear()
             self._controls.clear()
             self._pending_scan = None
+            self._wheel_events.clear()
+            self._wheel_hi_res_indices.clear()
             self._discarding = True
             return None
 
@@ -92,9 +100,24 @@ class FrameParser:
             self._pending_scan = (len(self._frame) - 1, event.value)
         elif event.event_type == EV_KEY:
             self._handle_key(event)
+        elif event.event_type == EV_REL and self._node.interface_number == "00":
+            if event.code == REL_WHEEL and event.value != 0:
+                self._wheel_events.append((len(self._frame) - 1, event.value))
+            elif event.code == REL_WHEEL_HI_RES:
+                self._wheel_hi_res_indices.append(len(self._frame) - 1)
 
         if event.event_type != EV_SYN or event.code != SYN_REPORT:
             return None
+
+        if self._wheel_events:
+            extra = tuple(self._wheel_hi_res_indices)
+            for wheel_idx, wheel_val in self._wheel_events:
+                cid = as_logical_control("scroll_up" if wheel_val > 0 else "scroll_down")
+                for _ in range(min(abs(wheel_val), 8)):
+                    self._controls.append(LogicalControlEvent(cid, 1, wheel_idx, None, extra))
+                    self._controls.append(LogicalControlEvent(cid, 0, wheel_idx, None, extra))
+            self._wheel_events.clear()
+            self._wheel_hi_res_indices.clear()
 
         result = ParsedFrame(tuple(self._frame), tuple(self._controls))
         self._frame.clear()
@@ -108,6 +131,8 @@ class FrameParser:
         self._frame.clear()
         self._controls.clear()
         self._pending_scan = None
+        self._wheel_events.clear()
+        self._wheel_hi_res_indices.clear()
         self._pressed.clear()
         self._discarding = False
         return reset_controls

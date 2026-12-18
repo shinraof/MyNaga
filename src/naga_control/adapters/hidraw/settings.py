@@ -25,7 +25,10 @@ def apply_hidraw_settings(
     steps: tuple[_Step, ...] = (
         ("dpi_stages", lambda: client.set_dpi_stages(profile.dpi.active_stage, stages)),
         ("scroll_mode", lambda: client.set_scroll_mode(profile.scroll.mode)),
-        ("scroll_acceleration", lambda: client.set_scroll_acceleration(profile.scroll.acceleration)),
+        (
+            "scroll_acceleration",
+            lambda: client.set_scroll_acceleration(profile.scroll.acceleration),
+        ),
         ("scroll_smart_reel", lambda: client.set_scroll_smart_reel(profile.scroll.smart_reel)),
         ("idle_seconds", lambda: client.set_idle_time(profile.power.idle_seconds)),
         (
@@ -33,7 +36,10 @@ def apply_hidraw_settings(
             lambda: client.set_low_battery_threshold(profile.power.low_battery_threshold),
         ),
         ("poll_rate", lambda: client.set_poll_rate(profile.poll_rate)),
-        ("lighting_thumb_grid", lambda: _apply_led(client, LED_THUMB_GRID, profile.lighting.thumb_grid)),
+        (
+            "lighting_thumb_grid",
+            lambda: _apply_led(client, LED_THUMB_GRID, profile.lighting.thumb_grid),
+        ),
         ("lighting_logo", lambda: _apply_led(client, LED_LOGO, profile.lighting.logo)),
         (
             "lighting_scroll_wheel",

@@ -6,6 +6,9 @@ from typing import cast
 
 from naga_control.adapters.hidraw.discovery import discover_hidraw_path
 from naga_control.adapters.hidraw.protocol25 import (
+    LED_LOGO,
+    LED_SCROLL_WHEEL,
+    LED_THUMB_GRID,
     SCROLL_MODES,
     LinuxHidrawTransport,
     Protocol25Client,
@@ -74,7 +77,9 @@ class HidrawProtocol25Backend:
                 return self._set_clear(
                     "multiple_device_conflict",
                     generation,
-                    error=_issue("multiple_device_conflict", "Multiple Naga devices share one transport."),
+                    error=_issue(
+                        "multiple_device_conflict", "Multiple Naga devices share one transport."
+                    ),
                 )
 
         selected = (
@@ -97,7 +102,10 @@ class HidrawProtocol25Backend:
             return self._set_clear(
                 "unsupported",
                 generation,
-                error=_issue("matching_device_not_found", "The physical device is not a supported Naga V3 Pro."),
+                error=_issue(
+                    "matching_device_not_found",
+                    "The physical device is not a supported Naga V3 Pro.",
+                ),
             )
 
         usb_path = cast("str | None", getattr(selected, "usb_path", None))
@@ -107,7 +115,9 @@ class HidrawProtocol25Backend:
                 "unavailable",
                 generation,
                 transport=selected.transport,
-                error=_issue("device_unavailable", "No hidraw control node was found for the Naga V3 Pro."),
+                error=_issue(
+                    "device_unavailable", "No hidraw control node was found for the Naga V3 Pro."
+                ),
             )
 
         try:
@@ -126,7 +136,9 @@ class HidrawProtocol25Backend:
             client.close()
             code = _map_error_code(exc)
             status: HardwareStatus = (
-                "unsupported" if code in {"invalid_response", "unsupported_capability"} else "unavailable"
+                "unsupported"
+                if code in {"invalid_response", "unsupported_capability"}
+                else "unavailable"
             )
             return self._set_clear(
                 status,
@@ -210,12 +222,23 @@ class HidrawProtocol25Backend:
     def set_scroll_mode(self, mode: HardwareScrollMode) -> HardwareState:
         if mode not in SCROLL_MODES:
             raise ValueError("mode must be a supported scroll mode")
-        return self._mutate(lambda c: c.set_scroll_mode(mode) if c.get_scroll_mode() != mode else None)
+        return self._mutate(
+            lambda c: c.set_scroll_mode(mode) if c.get_scroll_mode() != mode else None
+        )
 
     def move_scroll_mode(self, direction: int) -> HardwareState:
         if direction not in {-1, 1}:
             raise ValueError("direction must be -1 or 1")
         return self._mutate(lambda c: _step_scroll(c, direction))
+
+    def set_all_leds_brightness(self, brightness: int) -> HardwareState:
+        clamped = max(0, min(100, brightness))
+
+        def _apply(client: Protocol25Client) -> None:
+            for led_id in (LED_THUMB_GRID, LED_LOGO, LED_SCROLL_WHEEL):
+                client.set_led_brightness(led_id, clamped)
+
+        return self._mutate(_apply)
 
     def apply_profile_settings(
         self, profile: Profile
@@ -296,7 +319,9 @@ class HidrawProtocol25Backend:
     def _operation_failure(self, code: HardwareIssueCode, message: str) -> HardwareState:
         self.invalidate()
         status: HardwareStatus = (
-            "unsupported" if code in {"unsupported_capability", "invalid_response"} else "unavailable"
+            "unsupported"
+            if code in {"unsupported_capability", "invalid_response"}
+            else "unavailable"
         )
         return self._set_clear(
             status,
@@ -313,7 +338,9 @@ class HidrawProtocol25Backend:
         transport: HardwareTransport | None = None,
         error: HardwareIssue | None = None,
     ) -> HardwareState:
-        self._state = HardwareState(status=status, generation=generation, transport=transport, error=error)
+        self._state = HardwareState(
+            status=status, generation=generation, transport=transport, error=error
+        )
         return self._state
 
 

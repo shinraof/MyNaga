@@ -25,14 +25,23 @@ for current publication status.
   `0x05` side-plate hot-swap detection, Protocol 2.5 `(0x00, 0xB9)` startup
   plate read, and Report ID `0x04` vendor button decoding (`dpi_up`,
   `dpi_down`, `top_front`, `top_rear`, `ring_finger`, `profile_button`).
+- Scroll wheel `scroll_up`/`scroll_down` remapping (`REL_WHEEL` + conditional
+  `REL_WHEEL_HI_RES` suppression) and `ScrollAction` (`up`/`down`/`left`/`right`,
+  `ticks`, Turbo repeat).
 - Synapse 4-inspired dark GUI (`SynapseMouseCanvas`, `SynapseBindingDrawer`,
   `SynapseProfileBar`, `SynapseProfileDialog`) with top profile bar, Pin
   Profile (`SetProfilePinned`), TOML profile import/export, desktop OSD
-  notifications, and Hyprland `.socket2.sock` per-app auto-profile switching.
-- Dual-layer Hypershift, hold/toggle Turbo, DPI clutch, Launch actions,
-  host-side `SensorRotator`, 125-key vocabulary, drift-compensated
-  `MacroScheduler`, `MouseMoveStep` (`EV_REL` playback + 16 ms coalesced
-  `evdev` recording), `org.nagacontrol.Macros1`, and `MacrosPage` controls.
+  notifications, Hyprland `.socket2.sock` per-app auto-profile switching,
+  Mouse Rotation UI + drag calibrator, Link X/Y DPI, live attached-plate
+  badge, color-coded tray battery overlay, and low-battery OSD with hysteresis.
+- Unified multi-interface `HypershiftState` + `SetHypershiftActive(bool)` D-Bus
+  method, printable-ASCII `TextAction`, Switch Lighting device actions
+  (`lighting_toggle`, `lighting_brightness_up`, `lighting_brightness_down`),
+  hold/toggle Turbo, DPI clutch, Launch actions, host-side `SensorRotator`,
+  125-key vocabulary, drift-compensated `MacroScheduler`, `MouseMoveStep`
+  (`EV_REL` playback + 16 ms coalesced `evdev` recording),
+  `org.nagacontrol.Macros1`, manual `MacrosPage` step authoring/reordering, and
+  standalone Macro TOML import/export.
 
 ## v0.5.1
 

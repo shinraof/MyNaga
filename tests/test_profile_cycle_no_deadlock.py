@@ -45,7 +45,9 @@ class _FakeWorker:
     async def set_device_mode(self, mode: str) -> str:
         return mode
 
-    async def apply_profile_settings(self, profile: Profile) -> tuple[HardwareState, tuple[object, ...]]:
+    async def apply_profile_settings(
+        self, profile: Profile
+    ) -> tuple[HardwareState, tuple[object, ...]]:
         del profile
         return await self.rescan(()), ()
 
@@ -120,9 +122,7 @@ async def test_profile_cycle_via_device_action_executor_does_not_deadlock() -> N
         transport="hyperspeed",
         serial=None,
         physical_path="/sys/bus/usb/1-1",
-        nodes=(
-            EventNode("/dev/input/event0", "/sys/bus/usb/1-1", "00", "1532", "00e8"),
-        ),
+        nodes=(EventNode("/dev/input/event0", "/sys/bus/usb/1-1", "00", "1532", "00e8"),),
     )
     svc = NagaService(lambda: (conn,), lambda: cfg, worker, session_factory)  # type: ignore[arg-type]
     await svc.start()
@@ -131,7 +131,9 @@ async def test_profile_cycle_via_device_action_executor_does_not_deadlock() -> N
         assert sessions[0].executor.submit_hardware(DeviceActionIntent("profile_next"))
         # Wait for detached profile switch to complete without deadlocking
         await asyncio.wait_for(
-            _wait_until(lambda: svc.configuration_document().find('active_profile = "second"') != -1),
+            _wait_until(
+                lambda: svc.configuration_document().find('active_profile = "second"') != -1
+            ),
             timeout=2.0,
         )
         assert sessions[0].stopped

@@ -20,9 +20,7 @@ from naga_control.gui.profile_auto_match import AutoMatchRulesEditor
 class ProfileAutoSwitchDialog(QDialog):
     """Modal dialog for configuring attached plate, trigger plate, and Hyprland rules."""
 
-    def __init__(
-        self, profile_id: str, profile: Profile, parent: QWidget | None = None
-    ) -> None:
+    def __init__(self, profile_id: str, profile: Profile, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Auto-Switch & Plate Rules — {profile.display_name} ({profile_id})")
         self.setMinimumWidth(460)

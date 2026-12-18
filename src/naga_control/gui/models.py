@@ -19,6 +19,7 @@ class ObservedView:
     battery_percent: float | None = None
     charging: bool | None = None
     firmware_version: str | None = None
+    attached_plate: int | None = None
     settings_failures: tuple[str, ...] = ()
 
 
@@ -53,6 +54,7 @@ def parse_snapshot(document: str) -> ServiceSnapshotView:
         battery_percent=_optional_float(raw_observed.get("battery_percent")),
         charging=_optional_bool(raw_observed.get("charging")),
         firmware_version=_optional_str(raw_observed.get("firmware_version")),
+        attached_plate=_optional_int(raw_observed.get("attached_plate")),
         settings_failures=tuple(str(item) for item in payload.get("settings_failures") or ()),
     )
     return ServiceSnapshotView(

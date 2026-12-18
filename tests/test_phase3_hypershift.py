@@ -156,9 +156,7 @@ def test_dispatcher_hypershift_combo_turbo_and_releases() -> None:
     combo_press = dispatcher.dispatch("side_12_2", 1)
     assert combo_press.intents == (KeyOutputIntent("left_ctrl", 1), KeyOutputIntent("c", 1))
     turbo_press = dispatcher.dispatch("side_12_3", 1)
-    assert turbo_press.intents == (
-        TurboIntent("side_12_3", KeyAction("space", turbo_hz=20), True),
-    )
+    assert turbo_press.intents == (TurboIntent("side_12_3", KeyAction("space", turbo_hz=20), True),)
 
     # Releasing trigger via release_controls deactivates Hypershift without dropping held chords.
     assert dispatcher.release_controls(["ring_finger"]) == ()

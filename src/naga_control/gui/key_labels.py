@@ -50,9 +50,7 @@ AZERTY_FR_SYMBOLS: dict[str, str] = {
 }
 
 
-def format_key_token(
-    token: str, layout_symbols: Mapping[str, str] | None = None
-) -> str:
+def format_key_token(token: str, layout_symbols: Mapping[str, str] | None = None) -> str:
     """Format a physical evdev key token with optional XKB layout symbol annotation."""
     if token in _SPECIAL_LABELS:
         base = _SPECIAL_LABELS[token]

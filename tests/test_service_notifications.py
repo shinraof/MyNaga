@@ -73,7 +73,9 @@ async def test_service_emits_osd_notifications_on_profile_plate_and_dpi_changes(
         async def set_device_mode(self, mode: str) -> str:
             return mode
 
-        async def apply_profile_settings(self, profile: Profile) -> tuple[HardwareState, tuple[object, ...]]:
+        async def apply_profile_settings(
+            self, profile: Profile
+        ) -> tuple[HardwareState, tuple[object, ...]]:
             del profile
             return _hw_state(1, 800, 800, 1), ()
 

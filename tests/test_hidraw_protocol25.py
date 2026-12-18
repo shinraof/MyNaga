@@ -40,7 +40,9 @@ class _FakeHidrawTransport:
         self.closed = True
 
 
-def _ok(cmd_class: int, cmd_id: int, args: bytes = b"", data_size: int | None = None) -> RazerReport:
+def _ok(
+    cmd_class: int, cmd_id: int, args: bytes = b"", data_size: int | None = None
+) -> RazerReport:
     return RazerReport(
         command_class=cmd_class,
         command_id=cmd_id,
@@ -51,7 +53,9 @@ def _ok(cmd_class: int, cmd_id: int, args: bytes = b"", data_size: int | None = 
 
 
 def test_razer_report_round_trip_and_crc() -> None:
-    report = RazerReport(command_class=0x04, command_id=0x05, data_size=7, arguments=b"\x01\x03\x20")
+    report = RazerReport(
+        command_class=0x04, command_id=0x05, data_size=7, arguments=b"\x01\x03\x20"
+    )
     raw = report.to_bytes()
     assert len(raw) == REPORT_SIZE
     assert raw[88] == calculate_crc(raw)
@@ -176,7 +180,9 @@ def test_dpi_stages_and_scroll_and_lighting() -> None:
     client.set_led_brightness(LED_THUMB_GRID, 50)
     assert transport.sent[-1].arguments[:3] == bytes((0x01, LED_THUMB_GRID, round(0.5 * 255)))
     client.set_led_effect(LED_THUMB_GRID, LightingEffect(kind="static", color=(0, 255, 0)))
-    assert transport.sent[-1].arguments[:9] == bytes((0x01, LED_THUMB_GRID, 0x01, 0, 0, 1, 0, 255, 0))
+    assert transport.sent[-1].arguments[:9] == bytes(
+        (0x01, LED_THUMB_GRID, 0x01, 0, 0, 1, 0, 255, 0)
+    )
     client.set_led_effect(LED_LOGO, LightingEffect(kind="wave", direction="right"))
     assert transport.sent[-1].arguments[:6] == bytes((0x01, LED_LOGO, 0x04, 0x02, 0x28, 0x00))
 

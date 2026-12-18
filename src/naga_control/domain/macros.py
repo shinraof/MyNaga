@@ -89,8 +89,6 @@ class MacroDefinition:
         if self.delay_mode not in MACRO_DELAY_MODES:
             raise ConfigValidationError("delay_mode", "must be recorded, fixed, none, or jitter")
         if type(self.fixed_delay_ms) is not int or not 1 <= self.fixed_delay_ms <= 10_000:
-            raise ConfigValidationError(
-                "fixed_delay_ms", "must be an integer from 1 through 10000"
-            )
+            raise ConfigValidationError("fixed_delay_ms", "must be an integer from 1 through 10000")
         if type(self.jitter_ms) is not int or not 0 <= self.jitter_ms <= 1_000:
             raise ConfigValidationError("jitter_ms", "must be an integer from 0 through 1000")

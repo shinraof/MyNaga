@@ -6,7 +6,7 @@ import logging
 import time
 from collections.abc import Callable
 
-from naga_control.domain.actions import KeyAction, KeyComboAction, MouseButtonAction
+from naga_control.domain.actions import KeyAction, KeyComboAction, MouseButtonAction, ScrollAction
 from naga_control.domain.intents import KeyOutputIntent, MouseButtonOutputIntent, TurboIntent
 from naga_control.ports.output import KeyboardOutput, MouseOutput
 
@@ -72,7 +72,7 @@ class TurboScheduler:
             await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _run_loop(
-        self, control_id: str, action: KeyAction | KeyComboAction | MouseButtonAction
+        self, control_id: str, action: KeyAction | KeyComboAction | MouseButtonAction | ScrollAction
     ) -> None:
         assert action.turbo_hz is not None
         half_period_ns = 500_000_000 // action.turbo_hz
@@ -81,6 +81,13 @@ class TurboScheduler:
         pressed_button: str | None = None
         try:
             while True:
+                if isinstance(action, ScrollAction):
+                    emit_scroll = getattr(self._mouse, "emit_scroll", None)
+                    if callable(emit_scroll):
+                        emit_scroll(action.direction, action.ticks)
+                    deadline_ns += 2 * half_period_ns
+                    await self._sleep_until(deadline_ns)
+                    continue
                 if isinstance(action, KeyAction):
                     self._keyboard.emit(KeyOutputIntent(action.key, 1))
                     pressed_keys.append(action.key)

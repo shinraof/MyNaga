@@ -29,7 +29,9 @@ def format_profile_notification(display_name: str, plate_layout: int) -> tuple[s
 def format_dpi_notification(state: HardwareState) -> tuple[str, str] | None:
     if state.dpi is None or state.active_dpi_stage is None:
         return None
-    dpi_text = f"{state.dpi.x} DPI" if state.dpi.x == state.dpi.y else f"{state.dpi.x} x {state.dpi.y} DPI"
+    dpi_text = (
+        f"{state.dpi.x} DPI" if state.dpi.x == state.dpi.y else f"{state.dpi.x} x {state.dpi.y} DPI"
+    )
     return "Naga DPI", f"Stage {state.active_dpi_stage}: {dpi_text}"
 
 
@@ -64,6 +66,39 @@ def notify_profile_or_plate(
         return
     summary, body = format_plate_notification(plate_layout)
     notifier.notify("plate", summary, body)
+
+
+class LowBatteryAlertTracker:
+    """Emit one low-battery OSD warning with hysteresis until charged or recovered."""
+
+    def __init__(self) -> None:
+        self._alerted = False
+
+    def check(
+        self,
+        notifier: OsdNotifier | None,
+        state: HardwareState | None,
+        config: Configuration | None,
+    ) -> None:
+        if (
+            notifier is None
+            or state is None
+            or state.status != "available"
+            or state.battery_percent is None
+            or config is None
+        ):
+            return
+        threshold = config.profile(config.active_profile).power.low_battery_threshold
+        if state.charging or threshold <= 0 or state.battery_percent >= threshold + 5:
+            self._alerted = False
+            return
+        if not self._alerted and state.battery_percent <= threshold:
+            self._alerted = True
+            notifier.notify(
+                "battery",
+                "Naga Low Battery",
+                f"Battery at {round(state.battery_percent)}% (warning threshold {threshold}%)",
+            )
 
 
 class DesktopNotifier:

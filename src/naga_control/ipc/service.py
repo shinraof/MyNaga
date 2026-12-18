@@ -129,6 +129,16 @@ class NagaControlInterface(ServiceInterface):
             bool(pinned),  # pyright: ignore[reportUnknownArgumentType]
         )
 
+    @method()
+    async def SetHypershiftActive(  # pyright: ignore[reportUnknownParameterType]
+        self,
+        active: "b",  # noqa: F821  # pyright: ignore[reportUndefinedVariable, reportUnknownParameterType]
+    ) -> "b":  # noqa: F821  # pyright: ignore[reportUndefinedVariable, reportUnknownParameterType]
+        await self._wait_ready()
+        return self.set_hypershift_active(
+            bool(active),  # pyright: ignore[reportUnknownArgumentType]
+        )
+
     def snapshot_document(self) -> str:
         return json.dumps(self._service.snapshot(), sort_keys=True, separators=(",", ":"))
 
@@ -161,3 +171,7 @@ class NagaControlInterface(ServiceInterface):
     def set_profile_pinned(self, pinned: bool) -> bool:
         setter = getattr(self._service, "set_profile_pinned", None)
         return bool(setter(pinned)) if callable(setter) else False
+
+    def set_hypershift_active(self, active: bool) -> bool:
+        setter = getattr(self._service, "set_hypershift_active", None)
+        return bool(setter(active)) if callable(setter) else False

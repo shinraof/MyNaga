@@ -8,6 +8,21 @@ from naga_control.domain.actions import Action, HypershiftAction, MacroAction, M
 from naga_control.domain.auto_profile import AppMatchRule, validate_sensor_rotation_angle
 from naga_control.domain.errors import ConfigValidationError
 from naga_control.domain.hardware import DeviceMode
+from naga_control.domain.lighting import (
+    LightingEffect as LightingEffect,
+)
+from naga_control.domain.lighting import (
+    LightingEffectKind as LightingEffectKind,
+)
+from naga_control.domain.lighting import (
+    LightingSettings as LightingSettings,
+)
+from naga_control.domain.lighting import (
+    LightingZone as LightingZone,
+)
+from naga_control.domain.lighting import (
+    RgbColor as RgbColor,
+)
 from naga_control.domain.macros import MacroDefinition, validate_macro_id
 
 type PlateLayout = Literal[2, 6, 12]
@@ -24,6 +39,8 @@ type CommonControlId = Literal[
     "right_click",
     "middle_click",
     "profile_button",
+    "scroll_up",
+    "scroll_down",
 ]
 type PlateControlId = Literal[
     "side_2_front",
@@ -62,6 +79,8 @@ COMMON_CONTROL_IDS = frozenset(
         "right_click",
         "middle_click",
         "profile_button",
+        "scroll_up",
+        "scroll_down",
     }
 )
 PLATE_CONTROL_IDS: dict[PlateLayout, frozenset[str]] = {
@@ -158,59 +177,6 @@ class ScrollSettings:
         _validate_bool(self.smart_reel, "smart_reel")
 
 
-type RgbColor = tuple[int, int, int]
-type LightingEffectKind = Literal["off", "static", "spectrum", "breathing", "reactive", "wave"]
-
-
-@dataclass(frozen=True, slots=True)
-class LightingEffect:
-    kind: LightingEffectKind
-    color: RgbColor | None = None
-    speed: int | None = None
-    direction: Literal["left", "right"] | None = None
-
-    def __post_init__(self) -> None:
-        if self.color is not None:
-            object.__setattr__(self, "color", tuple(self.color))
-        valid = {"off", "static", "spectrum", "breathing", "reactive", "wave"}
-        if self.kind not in valid:
-            raise ConfigValidationError("kind", "must be a supported lighting effect")
-        if self.kind in {"static", "breathing"}:
-            _require_effect_fields(self, color=True)
-        elif self.kind == "reactive":
-            _require_effect_fields(self, color=True, speed=True)
-        elif self.kind == "wave":
-            _require_effect_fields(self, direction=True)
-        elif self.color is not None or self.speed is not None or self.direction is not None:
-            raise ConfigValidationError("effect", "does not accept payload fields")
-        if self.color is not None:
-            _validate_rgb(self.color)
-        if self.speed is not None:
-            _validate_range(self.speed, "speed", 1, 4)
-        if self.direction is not None and self.direction not in {"left", "right"}:
-            raise ConfigValidationError("direction", "must be left or right")
-
-
-@dataclass(frozen=True, slots=True)
-class LightingZone:
-    brightness: int
-    effect: LightingEffect
-
-    def __post_init__(self) -> None:
-        _validate_range(self.brightness, "brightness", 0, 100)
-
-
-@dataclass(frozen=True, slots=True)
-class LightingSettings:
-    thumb_grid: LightingZone
-    logo: LightingZone
-    scroll_wheel: LightingZone
-
-    def __post_init__(self) -> None:
-        if self.thumb_grid.effect.kind == "wave":
-            raise ConfigValidationError("thumb_grid.effect", "does not support wave")
-
-
 @dataclass(frozen=True, slots=True)
 class PowerSettings:
     idle_seconds: int
@@ -248,7 +214,9 @@ class Profile:
         validate_sensor_rotation_angle(self.sensor_rotation_angle)
         left_action = self.bindings.action_for("left_click", self.plate_layout)
         if left_action is not None and left_action != MouseButtonAction("left"):
-            active_bindings = self.bindings.common + _plate_bindings(self.bindings, self.plate_layout)
+            active_bindings = self.bindings.common + _plate_bindings(
+                self.bindings, self.plate_layout
+            )
             if not any(b.action == MouseButtonAction("left") for b in active_bindings):
                 raise ConfigValidationError(
                     "bindings", "at least one control must remain bound to left click"
@@ -315,7 +283,10 @@ def _validate_macro_refs(profile_id: str, bindings: Bindings, known_macros: set[
         layers.append(("bindings.hypershift", bindings.hypershift.all_bindings()))
     for prefix, items in layers:
         for binding in items:
-            if isinstance(binding.action, MacroAction) and binding.action.macro_id not in known_macros:
+            if (
+                isinstance(binding.action, MacroAction)
+                and binding.action.macro_id not in known_macros
+            ):
                 raise ConfigValidationError(
                     f"profiles.{profile_id}.{prefix}.{binding.control_id}.macro_id",
                     f"references unknown macro {binding.action.macro_id!r}",
@@ -365,34 +336,6 @@ def _validate_range(value: int, field_path: str, minimum: int, maximum: int) -> 
 def _validate_bool(value: bool, field_path: str) -> None:
     if type(value) is not bool:
         raise ConfigValidationError(field_path, "must be a boolean")
-
-
-def _validate_rgb(color: RgbColor) -> None:
-    if len(color) != 3:
-        raise ConfigValidationError("color", "must have exactly three RGB components")
-    for value in color:
-        _validate_range(value, "color", 0, 255)
-
-
-def _require_effect_fields(
-    effect: LightingEffect,
-    *,
-    color: bool = False,
-    speed: bool = False,
-    direction: bool = False,
-) -> None:
-    if (
-        (color and effect.color is None)
-        or (speed and effect.speed is None)
-        or (direction and effect.direction is None)
-    ):
-        raise ConfigValidationError("effect", "is missing a required payload field")
-    if (
-        (not color and effect.color is not None)
-        or (not speed and effect.speed is not None)
-        or (not direction and effect.direction is not None)
-    ):
-        raise ConfigValidationError("effect", "has an unsupported payload field")
 
 
 def as_logical_control(value: str) -> LogicalControlId:

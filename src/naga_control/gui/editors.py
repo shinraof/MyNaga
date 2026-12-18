@@ -277,9 +277,7 @@ def export_profile_document(document: str, profile_id: str) -> str:
     return dump_toml(standalone)
 
 
-def import_profile_document(
-    document: str, imported_toml: str, new_id: str | None = None
-) -> str:
+def import_profile_document(document: str, imported_toml: str, new_id: str | None = None) -> str:
     """Import the active profile (and any new macros) from ``imported_toml`` into ``document``."""
     imported = parse_toml(imported_toml)
     source_id = imported.active_profile
